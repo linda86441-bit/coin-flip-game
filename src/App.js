@@ -19,7 +19,10 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { SHOP_ITEMS, itemLabel, TICKET_ID } from './shopItems';
+import { SHOP_ITEMS, itemLabel, usageOf, TICKET_ID } from './shopItems';
+
+// 시스템(관리자) 계정이 유저 대신 사용 처리할 수 있는 아이템
+const SYSTEM_ITEMS = SHOP_ITEMS.filter((i) => i.usage === 'system');
 
 // 인벤토리: { 아이템이름: 개수 } (예전 배열 형식도 자동 변환)
 const toInv = (v) => Array.isArray(v)
@@ -68,6 +71,12 @@ const historyView = (h, myUid) => {
       };
     case 'use':
       return { label: `✓ ${itemLabel(h.item)} 사용`, value: `-${itemLabel(h.item)} ×${qty}`, color: '#9DB0D6' };
+    case 'adminuse':
+      return {
+        label: sent ? `🛠 ${h.toId}의 ${itemLabel(h.item)} 사용 처리` : `✓ ${itemLabel(h.item)} 사용 처리됨 (시스템)`,
+        value: `-${itemLabel(h.item)} ×${qty}`,
+        color: '#9DB0D6',
+      };
     case 'grant':
       return { label: sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급', value: `+${stk}`, color: '#FBBF24' };
     case 'item':
@@ -152,6 +161,12 @@ export default function App() {
 
   // 양도 서브 탭: 'gold' | 'item'
   const [transferType, setTransferType] = useState('gold');
+
+  // 시스템(관리자) 전용: 유저의 아이템 사용 처리
+  const [adminUseTarget, setAdminUseTarget] = useState('');
+  const [adminUseItem, setAdminUseItem] = useState(SYSTEM_ITEMS.length > 0 ? SYSTEM_ITEMS[0].id : '');
+  const [adminUseQty, setAdminUseQty] = useState(1);
+  const [adminUseInfo, setAdminUseInfo] = useState('');
 
   // 칭찬 스티커 양도 상태
   const [targetUserId, setTargetUserId] = useState('');
@@ -545,6 +560,73 @@ export default function App() {
     }
   };
 
+  // [시스템 전용] 유저가 가진 아이디로 문서를 찾음
+  const findUserByLoginId = async (loginId) => {
+    const snap = await getDocs(query(collection(db, 'users'), where('userId', '==', loginId)));
+    return snap.empty ? null : snap.docs[0];
+  };
+
+  // [시스템 전용] 유저의 보유 아이템 조회
+  const handleAdminLookup = async () => {
+    const id = adminUseTarget.trim();
+    if (!id) { alert('유저 아이디를 입력해주세요.'); return; }
+    try {
+      const d = await findUserByLoginId(id);
+      if (!d) { setAdminUseInfo('존재하지 않는 아이디입니다.'); return; }
+      const inv = toInv(d.data().inventory);
+      setAdminUseInfo(`${id}님 보유: ${SYSTEM_ITEMS.map((i) => `${i.name} ×${inv[i.id] || 0}`).join(' · ')}`);
+    } catch (error) {
+      setAdminUseInfo(`조회 실패: ${errMsg(error)}`);
+    }
+  };
+
+  // [시스템 전용] 유저의 아이템을 사용 처리 (개수 차감 + 사용 처리 기록)
+  const handleAdminUse = async (e) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const id = adminUseTarget.trim();
+    if (!id) { alert('유저 아이디를 입력해주세요.'); return; }
+    if (!adminUseItem) { alert('사용 처리할 아이템을 선택해주세요.'); return; }
+    const qty = Math.floor(Number(adminUseQty));
+    if (!qty || qty < 1 || qty > 99) { alert('개수를 1~99 사이로 입력해주세요.'); return; }
+    const adminLoginId = user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
+    if (id === adminLoginId) { alert('본인 계정의 아이템은 처리할 수 없어요.'); return; }
+    if (!window.confirm(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리할까요?\n되돌릴 수 없어요.`)) return;
+
+    try {
+      const targetDoc = await findUserByLoginId(id);
+      if (!targetDoc) { alert('존재하지 않는 아이디입니다.'); return; }
+      const targetRef = targetDoc.ref;
+      await runTransaction(db, async (transaction) => {
+        const snap = await transaction.get(targetRef);
+        if (!snap.exists()) throw new Error('상대 계정 정보를 찾을 수 없습니다.');
+        const inv = toInv(snap.data().inventory);
+        const have = inv[adminUseItem] || 0;
+        if (have < qty) throw new Error(`상대가 보유한 개수(${have}개)보다 많이 처리할 수 없어요.`);
+
+        const logRef = doc(collection(db, 'transfers'));
+        transaction.update(targetRef, { inventory: { ...inv, [adminUseItem]: have - qty }, lastLogId: logRef.id });
+        transaction.set(logRef, {
+          type: 'adminuse',
+          uids: [user.uid, targetDoc.id],
+          fromUid: user.uid,
+          fromId: adminLoginId,
+          toUid: targetDoc.id,
+          toId: id,
+          item: adminUseItem,
+          qty,
+          createdAt: serverTimestamp()
+        });
+      });
+      alert(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리했어요.`);
+      setAdminUseInfo('');
+      setAdminUseQty(1);
+    } catch (error) {
+      console.error('사용 처리 실패:', error);
+      alert(`사용 처리 실패: ${errMsg(error)}`);
+    }
+  };
+
   const setQty = (id, v) =>
     setBuyQty((prev) => ({ ...prev, [id]: Math.min(99, Math.max(1, Math.floor(v) || 1)) }));
 
@@ -800,12 +882,21 @@ export default function App() {
               <span style={{ whiteSpace: 'nowrap' }}>보유 아이템</span>
               {hasItems ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-end' }}>
-                  {Object.keys(inventory).filter((k) => inventory[k] > 0).map((name) => (
-                    <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <b style={{ color: '#FFFFFF' }}>{itemLabel(name)} ×{inventory[name]}</b>
-                      <button onClick={() => handleUseItem(name)} style={styles.useBtn}>사용</button>
-                    </div>
-                  ))}
+                  {Object.keys(inventory).filter((k) => inventory[k] > 0).map((name) => {
+                    const usage = usageOf(name);
+                    return (
+                      <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <b style={{ color: '#FFFFFF' }}>{itemLabel(name)} ×{inventory[name]}</b>
+                        {usage === 'self' ? (
+                          <button onClick={() => handleUseItem(name)} style={styles.useBtn}>사용</button>
+                        ) : (
+                          <span style={{ fontSize: '11px', color: '#9DB0D6' }}>
+                            {usage === 'system' ? '시스템 처리' : name === TICKET_ID ? '자동 사용' : '소장용'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <b style={{ color: '#FFFFFF' }}>없음</b>
@@ -1039,6 +1130,7 @@ export default function App() {
                   </div>
                   <div style={{ fontWeight: '800', fontSize: '14px' }}>{item.name}</div>
                   <div style={{ fontSize: '11px', color: '#9DB0D6', margin: '2px 0 4px' }}>{item.desc}</div>
+                  {item.useNote && <div style={{ fontSize: '10.5px', color: '#8FA6D8', marginBottom: '4px' }}>· {item.useNote}</div>}
                   <div style={{ fontSize: '11px', color: '#CFE0FF', marginBottom: '8px' }}>보유 {owned}개</div>
                   <div style={styles.qtyRow}>
                     <button onClick={() => setQty(item.id, qty - 1)} style={styles.qtyBtn}>−</button>
@@ -1092,6 +1184,18 @@ export default function App() {
             >
               🎒 아이템 양도
             </button>
+            {isAdmin && (
+              <button
+                onClick={() => setTransferType('adminuse')}
+                style={{
+                  ...styles.subTabBtn,
+                  backgroundColor: transferType === 'adminuse' ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                  color: transferType === 'adminuse' ? '#CFE0FF' : '#9DB0D6',
+                }}
+              >
+                🛠 사용 처리
+              </button>
+            )}
           </div>
 
 
@@ -1121,6 +1225,54 @@ export default function App() {
               <button type="submit" style={styles.actionBtn}>
                 {isAdmin ? '칭찬 스티커 지급하기' : '칭찬 스티커 전달하기'}
               </button>
+            </form>
+          )}
+
+          {transferType === 'adminuse' && isAdmin && (
+            <form onSubmit={handleAdminUse} style={{ width: '100%' }}>
+              <p style={{ ...styles.subText, margin: '0 0 14px', textAlign: 'left', lineHeight: 1.5 }}>
+                유저가 가진 {SYSTEM_ITEMS.map((i) => i.name).join('·')}을(를) 사용 처리해요. 처리하면 유저의 개수가 줄고 내역에 남아요.
+              </p>
+
+              <div style={{ marginBottom: '14px', textAlign: 'left' }}>
+                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>유저 아이디</label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <input
+                    type="text"
+                    placeholder="유저 아이디 입력"
+                    value={adminUseTarget}
+                    onChange={(e) => { setAdminUseTarget(e.target.value); setAdminUseInfo(''); }}
+                    style={styles.input}
+                  />
+                  <button type="button" onClick={handleAdminLookup} style={{ ...styles.qtyBtn, width: 'auto', padding: '0 12px', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                    보유 조회
+                  </button>
+                </div>
+                {adminUseInfo && <p style={{ ...styles.subText, margin: '6px 0 0', color: '#CFE0FF' }}>{adminUseInfo}</p>}
+              </div>
+
+              <div style={{ marginBottom: '14px', textAlign: 'left' }}>
+                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>사용 처리할 아이템</label>
+                <select value={adminUseItem} onChange={(e) => setAdminUseItem(e.target.value)} style={styles.input}>
+                  {SYSTEM_ITEMS.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '20px', textAlign: 'left' }}>
+                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>개수</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="99"
+                  value={adminUseQty}
+                  onChange={(e) => setAdminUseQty(Number(e.target.value))}
+                  style={styles.input}
+                />
+              </div>
+
+              <button type="submit" style={styles.actionBtn}>사용 처리하기</button>
             </form>
           )}
 

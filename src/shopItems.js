@@ -5,11 +5,16 @@
 // ★ 가격(price)은 '칭찬 스티커 개수'입니다. 가격을 바꾸거나 아이템을 추가하면 firestore.rules 맨 위의 prices() 도 같은 값으로 고치세요.
 //
 // img: public/images 폴더에 넣은 파일 이름 (파일이 없으면 icon 이모지가 대신 보입니다)
+// usage: 아이템을 누가 '사용'할 수 있는지
+//   'self'   유저가 직접 사용 (내 정보의 [사용] 버튼)
+//   'system' 시스템(관리자) 계정만 유저의 아이템을 사용 처리할 수 있음
+//   'none'   사용 불가 (소장용이거나 자동으로 쓰이는 아이템)
+// ★ 'self'/'system' 을 바꾸면 firestore.rules 의 selfUsable() / adminUsable() 도 같이 고치세요.
 export const SHOP_ITEMS = [
-  { id: 'item_01', name: '확성기', price: 25, desc: '아이템 설명 적는 곳.', img: 'item1.png', icon: '🎁' },
-  { id: 'item_02', name: '사탕', price: 5, desc: '아이템 설명 적는 곳.', img: 'item2.png', icon: '🎁' },
-  { id: 'item_03', name: '구형통신기', price: 30, desc: '아이템 설명 적는 곳.', img: 'item3.png', icon: '🎁' },
-  { id: 'item_04', name: '전달권', price: 5, desc: '아이템 설명 적는 곳.', img: 'item4.png', icon: '🎁' },
+  { id: 'item_01', name: '확성기', price: 25, desc: '아이템 설명 적는 곳.', img: 'item1.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리해요' },
+  { id: 'item_02', name: '사탕', price: 5, desc: '아이템 설명 적는 곳.', img: 'item2.png', icon: '🎁', usage: 'none', useNote: '소장용 (사용 불가)' },
+  { id: 'item_03', name: '구형통신기', price: 30, desc: '아이템 설명 적는 곳.', img: 'item3.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리해요' },
+  { id: 'item_04', name: '전달권', price: 5, desc: '아이템 설명 적는 곳.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템을 양도할 때 자동으로 사용돼요' },
 ];
 
 // 아이템 양도에 필요한 '전달권' 아이템의 id. (양도할 때마다 전달권 1개가 사용됩니다)
@@ -19,4 +24,7 @@ export const TICKET_ID = 'item_04';
 const BY_ID = Object.fromEntries(SHOP_ITEMS.map((i) => [i.id, i]));
 
 // 저장된 키(id) → 화면에 보여줄 이름. 예전 기록(이름으로 저장된 것)은 그대로 보여줍니다.
+export const usageOf = (key) => (BY_ID[key] ? BY_ID[key].usage : 'none');
+export const useNoteOf = (key) => (BY_ID[key] ? BY_ID[key].useNote || '' : '');
+
 export const itemLabel = (key) => (BY_ID[key] ? BY_ID[key].name : key);
