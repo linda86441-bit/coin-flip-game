@@ -86,7 +86,7 @@ const historyView = (h, myUid) => {
 };
 
 // 하루에 주어지는 게임 횟수
-const DAILY_GAMES = 5;
+const DAILY_GAMES = 3;
 
 // 오늘 날짜 문자열 (예: 2026-10-20) - 한국 시간(KST) 기준
 const getTodayString = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -188,7 +188,7 @@ export default function App() {
             setInventory(toInv(data.inventory));
             setIsAdmin(data.isAdmin === true);
 
-            // 오늘 던진 기록이 있으면 저장된 횟수, 날짜가 바뀌었으면 5회 (초기화는 서버가 던질 때 처리)
+            // 오늘 던진 기록이 있으면 저장된 횟수, 날짜가 바뀌었으면 하루 횟수 (초기화는 서버가 던질 때 처리)
             setRemainingGames(data.lastPlayDate === today ? (data.remainingGames ?? DAILY_GAMES) : DAILY_GAMES);
             setLastPlayDate(today);
           } else {

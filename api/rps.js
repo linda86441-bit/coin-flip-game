@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const { initializeApp, getApps, cert } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
-const DAILY_GAMES = 5;
+const DAILY_GAMES = 3;
 
 // 환급 배율: 승리 2배, 무승부 1배, 패배 0.5배 (소수점은 버림)
 const HANDS = ['rock', 'paper', 'scissors'];
