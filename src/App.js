@@ -12,6 +12,7 @@ import {
   query, 
   where, 
   getDocs, 
+  onSnapshot,
   runTransaction,
   orderBy,
   limit,
@@ -694,6 +695,107 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidePanel, user]);
 
+  // 📬 알림함: 양도/지급을 받으면 보낸 사람과 항목을 보여줌. 읽음 시각은 서버(mailbox/{uid})에 저장되어 기기끼리 공유됨
+  const [mailRows, setMailRows] = useState([]);
+  const [mailSeen, setMailSeen] = useState(null); // null = 아직 불러오는 중
+  const [mailOpen, setMailOpen] = useState(false);
+  const MAIL_VIEW = 5; // 한 페이지에 보여주는 알림 수
+  const MAIL_GROUP = 10; // 페이지 번호 한 묶음
+  const MAIL_FETCH = 50; // 더 불러올 때 한 번에 읽는 수
+  const [mailPage, setMailPage] = useState(1);
+  const [mailExtra, setMailExtra] = useState([]);
+  const [mailLiveLast, setMailLiveLast] = useState(null);
+  const [mailCursor, setMailCursor] = useState(null);
+  const [mailHasMore, setMailHasMore] = useState(false);
+  const [mailMoreLoading, setMailMoreLoading] = useState(false);
+
+  useEffect(() => {
+    if (!user) { setMailRows([]); setMailSeen(null); setMailOpen(false); setMailExtra([]); setMailPage(1); return undefined; }
+    const unsubSeen = onSnapshot(doc(db, 'mailbox', user.uid), async (snap) => {
+      if (snap.exists()) {
+        setMailSeen(snap.data().seenAt || 0);
+      } else {
+        // 처음 사용하는 계정: 예전 내역이 한꺼번에 알림으로 뜨지 않도록 지금부터 기록
+        const now = Date.now();
+        setMailSeen(now);
+        try { await setDoc(doc(db, 'mailbox', user.uid), { seenAt: now }); } catch (e) { console.error(e); }
+      }
+    }, (err) => { console.error('알림 상태 확인 실패:', err); setMailSeen(Date.now()); });
+    const q = query(
+      collection(db, 'transfers'),
+      where('uids', 'array-contains', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(20)
+    );
+    const unsubRows = onSnapshot(q, (snap) => {
+      setMailLiveLast(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null);
+      setMailHasMore(snap.docs.length === 20);
+      setMailRows(
+        snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .filter((h) => h.toUid === user.uid && ['gold', 'grant', 'item'].includes(h.type)
+            && h.createdAt && h.createdAt.toMillis)
+      );
+    }, (err) => { console.error('알림 확인 실패:', err); });
+    return () => { unsubSeen(); unsubRows(); };
+  }, [user]);
+
+  const mailIsMine = (h) => h.toUid === user.uid && ['gold', 'grant', 'item'].includes(h.type) && h.createdAt && h.createdAt.toMillis;
+  const mailAll = [...mailRows, ...mailExtra.filter((x) => !mailRows.some((r) => r.id === x.id))];
+  const mailUnread = mailSeen === null ? [] : mailRows.filter((h) => h.createdAt.toMillis() > mailSeen);
+  const mailTotalPages = Math.max(1, Math.ceil(mailAll.length / MAIL_VIEW));
+  const mailPageNow = Math.min(mailPage, mailTotalPages);
+  const mailShown = mailAll.slice((mailPageNow - 1) * MAIL_VIEW, mailPageNow * MAIL_VIEW);
+  const mailPagerStart = Math.floor((mailPageNow - 1) / MAIL_GROUP) * MAIL_GROUP + 1;
+  const mailPagerNumbers = Array.from({ length: MAIL_GROUP }, (_, i) => mailPagerStart + i).filter((n) => n <= mailTotalPages);
+  const mailCanNext = mailPageNow < mailTotalPages || mailHasMore;
+
+  // 읽어둔 알림을 다 봤으면 이어서 불러옴 (내가 받은 것만 골라내므로 비어 있으면 몇 번 더 읽음)
+  const loadMoreMail = async () => {
+    let cursor = mailCursor || mailLiveLast;
+    let more = mailHasMore;
+    let added = 0;
+    setMailMoreLoading(true);
+    try {
+      for (let i = 0; i < 4 && more && added === 0; i += 1) {
+        const snap = await getDocs(query(
+          collection(db, 'transfers'),
+          where('uids', 'array-contains', user.uid),
+          orderBy('createdAt', 'desc'),
+          startAfter(cursor),
+          limit(MAIL_FETCH)
+        ));
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter(mailIsMine);
+        if (snap.docs.length > 0) cursor = snap.docs[snap.docs.length - 1];
+        more = snap.docs.length === MAIL_FETCH;
+        added += rows.length;
+        if (rows.length > 0) setMailExtra((prev) => [...prev, ...rows]);
+      }
+    } catch (e) { console.error('알림 더 불러오기 실패:', e); more = false; }
+    setMailCursor(cursor);
+    setMailHasMore(more);
+    setMailMoreLoading(false);
+    return added;
+  };
+
+  const goMailPrev = () => setMailPage((p) => Math.max(1, p - 1));
+  const goMailNext = async () => {
+    if (mailPageNow < mailTotalPages) setMailPage(mailPageNow + 1);
+    else if (mailHasMore) {
+      const added = await loadMoreMail();
+      if (added > 0) setMailPage(mailPageNow + 1);
+    }
+  };
+
+  const markMailRead = async () => {
+    let latest = mailSeen || 0;
+    mailRows.forEach((h) => { const t = h.createdAt.toMillis(); if (t > latest) latest = t; });
+    try { await setDoc(doc(db, 'mailbox', user.uid), { seenAt: latest }); } catch (e) { console.error(e); }
+  };
+
+  const toggleMail = () => {
+    if (mailOpen) { setMailOpen(false); } else { setMailOpen(true); }
+  };
+
   // 칭찬 스티커 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
   // 읽기 횟수를 아끼려고 탭을 열 때 50명(번호 10개 분량)씩만 읽고, 1분 안에는 다시 읽지 않음
   const RANK_VIEW = 5; // 한 페이지에 보여주는 인원
@@ -851,9 +953,60 @@ export default function App() {
           <span style={{ fontSize: '12px', color: '#9DB0D6' }}>
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
           </span>
+          <button onClick={toggleMail} style={styles.logoutBtn}>
+            📬{mailUnread.length > 0 ? ` ${mailUnread.length}` : ''}
+          </button>
           <button onClick={handleLogout} style={styles.logoutBtn}>로그아웃</button>
         </div>
       </div>
+
+      {mailOpen && (
+        <div style={{ ...styles.dashboardCard, maxHeight: '480px', overflowY: 'auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+            <b style={{ fontSize: '14px', color: '#FFFFFF' }}>📬 알림함</b>
+            <div style={{ display: 'flex', gap: '6px' }}>
+              {mailUnread.length > 0 && (
+                <button onClick={markMailRead} style={styles.logoutBtn}>모두 읽음</button>
+              )}
+              <button onClick={() => setMailOpen(false)} style={styles.logoutBtn}>닫기</button>
+            </div>
+          </div>
+          {mailAll.length === 0 ? (
+            <p style={{ fontSize: '13px', color: '#9DB0D6', margin: 0 }}>받은 알림이 없습니다.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {mailShown.map((h) => {
+                const unread = mailSeen !== null && h.createdAt.toMillis() > mailSeen;
+                const when = h.createdAt.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+                return (
+                  <div key={h.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px', borderLeft: unread ? '3px solid #CFE0FF' : '3px solid transparent' }}>
+                    <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '4px' }}>
+                      {h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
+                    </div>
+                    <b style={{ color: '#CFE0FF' }}>
+                      {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
+                    </b>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {mailAll.length > 0 && (mailTotalPages > 1 || mailHasMore) && (
+            <div style={{ ...styles.pager, width: '100%', marginTop: '10px' }}>
+              <button onClick={goMailPrev} disabled={mailPageNow <= 1 || mailMoreLoading} aria-label="이전 페이지"
+                style={{ ...styles.pagerArrow, opacity: mailPageNow <= 1 ? 0.3 : 1 }}>‹</button>
+              <div style={styles.pagerNums}>
+                {mailPagerNumbers.map((n) => (
+                  <button key={n} onClick={() => setMailPage(n)}
+                    style={{ ...styles.pagerNum, ...(n === mailPageNow ? styles.pagerNumOn : null) }}>{n}</button>
+                ))}
+              </div>
+              <button onClick={goMailNext} disabled={!mailCanNext || mailMoreLoading} aria-label="다음 페이지"
+                style={{ ...styles.pagerArrow, opacity: !mailCanNext || mailMoreLoading ? 0.3 : 1 }}>›</button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 내 정보 / 내역 패널 */}
       <div className="side" style={styles.dashboardCard}>
