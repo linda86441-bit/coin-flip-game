@@ -19,7 +19,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { SHOP_ITEMS, itemLabel } from './shopItems';
+import { SHOP_ITEMS, itemLabel, TICKET_ID } from './shopItems';
 
 // 인벤토리: { 아이템이름: 개수 } (예전 배열 형식도 자동 변환)
 const toInv = (v) => Array.isArray(v)
@@ -430,8 +430,14 @@ export default function App() {
       alert('양도할 개수를 1~99 사이로 입력해주세요.');
       return;
     }
-    if (qty > (inventory[selectedItemToTransfer] || 0)) {
-      alert('보유한 개수보다 많이 보낼 수 없어요.');
+    if (ticketCount < 1) {
+      alert(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요해요. 상점에서 구매해 주세요.`);
+      return;
+    }
+    if (qty > maxSendable(selectedItemToTransfer)) {
+      alert(selectedItemToTransfer === TICKET_ID
+        ? `${itemLabel(TICKET_ID)}을(를) 보낼 때는 수수료로 쓸 ${itemLabel(TICKET_ID)} 1개가 남아 있어야 해요.`
+        : '보유한 개수보다 많이 보낼 수 없어요.');
       return;
     }
 
@@ -466,6 +472,11 @@ export default function App() {
         }
         const targetInv = toInv(targetDoc.data().inventory);
         const newMyInv = { ...myInv, [selectedItemToTransfer]: myInv[selectedItemToTransfer] - qty };
+        // 양도할 때마다 전달권 1개 사용
+        newMyInv[TICKET_ID] = (newMyInv[TICKET_ID] || 0) - 1;
+        if (newMyInv[TICKET_ID] < 0) {
+          throw new Error(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다.`);
+        }
         const newTargetInv = { ...targetInv, [selectedItemToTransfer]: (targetInv[selectedItemToTransfer] || 0) + qty };
 
         const logRef = doc(collection(db, 'transfers'));
@@ -487,7 +498,7 @@ export default function App() {
       });
       if (invAfter !== null) setInventory(invAfter);
 
-      alert(`[${cleanTargetId}] 님에게 [${itemLabel(selectedItemToTransfer)}] ${qty}개를 전달했습니다!`);
+      alert(`[${cleanTargetId}] 님에게 [${itemLabel(selectedItemToTransfer)}] ${qty}개를 전달했습니다! (${itemLabel(TICKET_ID)} 1개 사용)`);
       setTargetItemUserId('');
       setSelectedItemToTransfer('');
       setTransferItemQty(1);
@@ -674,6 +685,11 @@ export default function App() {
       if (added > 0) setRankPage(rankPageNow + 1);
     }
   };
+
+  // 아이템 양도: 전달권 1개가 필요 (양도할 때마다 1개 사용). 전달권 자체를 보낼 때는 수수료용 1개를 남겨야 함
+  const ticketCount = inventory[TICKET_ID] || 0;
+  const maxSendable = (k) => Math.min(99, (inventory[k] || 0) - (k === TICKET_ID ? 1 : 0));
+  const sendableItems = ticketCount >= 1 ? Object.keys(inventory).filter((k) => maxSendable(k) > 0) : [];
 
   const hasItems = Object.values(inventory).some((c) => c > 0);
   const displayUserId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '플레이어';
@@ -1121,16 +1137,20 @@ export default function App() {
                 />
               </div>
 
+              <p style={{ ...styles.subText, margin: '0 0 14px', textAlign: 'left', lineHeight: 1.5 }}>
+                아이템을 양도하려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요해요 (양도할 때마다 1개 사용) · 보유 {ticketCount}개
+              </p>
+
               <div style={{ marginBottom: '20px', textAlign: 'left' }}>
                 <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>보낼 아이템 선택</label>
-                {hasItems ? (
+                {sendableItems.length > 0 ? (
                   <select
                     value={selectedItemToTransfer}
                     onChange={(e) => { setSelectedItemToTransfer(e.target.value); setTransferItemQty(1); }}
                     style={styles.input}
                   >
                     <option value="">-- 아이템을 선택하세요 --</option>
-                    {Object.keys(inventory).filter((k) => inventory[k] > 0).map((itemName) => (
+                    {sendableItems.map((itemName) => (
                       <option key={itemName} value={itemName}>
                         {itemLabel(itemName)} (×{inventory[itemName]})
                       </option>
@@ -1138,15 +1158,17 @@ export default function App() {
                   </select>
                 ) : (
                   <p style={{ fontSize: '12px', color: '#EF4444', textAlign: 'center', margin: '8px 0' }}>
-                    보유 중인 아이템이 없습니다.
+                    {ticketCount < 1
+                      ? `${itemLabel(TICKET_ID)}이(가) 없어요. 상점에서 구매하면 아이템을 양도할 수 있어요.`
+                      : '보낼 수 있는 아이템이 없습니다.'}
                   </p>
                 )}
               </div>
 
-              {hasItems && selectedItemToTransfer && (
+              {sendableItems.length > 0 && selectedItemToTransfer && (
                 <div style={{ marginBottom: '20px', textAlign: 'left' }}>
                   <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>
-                    보낼 개수 (최대 {Math.min(99, inventory[selectedItemToTransfer] || 0)}개)
+                    보낼 개수 (최대 {Math.max(0, maxSendable(selectedItemToTransfer))}개)
                   </label>
                   <div style={{ display: 'flex', gap: '6px' }}>
                     <button
@@ -1159,19 +1181,19 @@ export default function App() {
                       min="1"
                       value={transferItemQty}
                       onChange={(e) => {
-                        const max = Math.min(99, inventory[selectedItemToTransfer] || 1);
+                        const max = Math.max(1, maxSendable(selectedItemToTransfer));
                         setTransferItemQty(Math.min(max, Math.max(1, Math.floor(Number(e.target.value)) || 1)));
                       }}
                       style={styles.qtyInput}
                     />
                     <button
                       type="button"
-                      onClick={() => setTransferItemQty((q) => Math.min(Math.min(99, inventory[selectedItemToTransfer] || 1), (Number(q) || 1) + 1))}
+                      onClick={() => setTransferItemQty((q) => Math.min(Math.max(1, maxSendable(selectedItemToTransfer)), (Number(q) || 1) + 1))}
                       style={styles.qtyBtn}
                     >+</button>
                     <button
                       type="button"
-                      onClick={() => setTransferItemQty(Math.min(99, inventory[selectedItemToTransfer] || 1))}
+                      onClick={() => setTransferItemQty(Math.max(1, maxSendable(selectedItemToTransfer)))}
                       style={{ ...styles.qtyBtn, width: 'auto', padding: '0 12px', fontSize: '12px' }}
                     >최대</button>
                   </div>
@@ -1180,11 +1202,11 @@ export default function App() {
 
               <button
                 type="submit"
-                disabled={!hasItems}
+                disabled={sendableItems.length === 0}
                 style={{
                   ...styles.actionBtn,
-                  opacity: !hasItems ? 0.5 : 1,
-                  cursor: !hasItems ? 'not-allowed' : 'pointer',
+                  opacity: sendableItems.length === 0 ? 0.5 : 1,
+                  cursor: sendableItems.length === 0 ? 'not-allowed' : 'pointer',
                 }}
               >
                 아이템 전달하기
@@ -1338,7 +1360,7 @@ const styles = {
   handBox: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' },
   handWho: { fontSize: '12px', color: '#9DB0D6', fontWeight: '700' },
   handFace: {
-    width: '96px', height: '96px', borderRadius: '8px', boxSizing: 'border-box',
+    width: '96px', height: '96px', borderRadius: '6px', boxSizing: 'border-box',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
     fontSize: '52px', lineHeight: 1, fontWeight: '800', color: '#FFFFFF',
     background: 'linear-gradient(160deg, rgba(130,160,235,0.4), rgba(25,40,100,0.7))',

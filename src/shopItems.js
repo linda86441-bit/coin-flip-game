@@ -12,6 +12,10 @@ export const SHOP_ITEMS = [
   { id: 'item_04', name: '전달권', price: 5, desc: '아이템 설명 적는 곳.', img: 'item4.png', icon: '🎁' },
 ];
 
+// 아이템 양도에 필요한 '전달권' 아이템의 id. (양도할 때마다 전달권 1개가 사용됩니다)
+// ★ firestore.rules 의 ticket() 도 같은 id 로 맞춰 두어야 합니다.
+export const TICKET_ID = 'item_04';
+
 const BY_ID = Object.fromEntries(SHOP_ITEMS.map((i) => [i.id, i]));
 
 // 저장된 키(id) → 화면에 보여줄 이름. 예전 기록(이름으로 저장된 것)은 그대로 보여줍니다.
