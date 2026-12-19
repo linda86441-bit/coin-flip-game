@@ -41,6 +41,7 @@ const fmt = (n) => `${(n || 0).toLocaleString()}개`;
 // 가위바위보
 const HANDS = { scissors: '가위', rock: '바위', paper: '보' };
 const HAND_ORDER = ['scissors', 'rock', 'paper'];
+const HAND_EMOJI = { scissors: '✌️', rock: '✊', paper: '✋' }; // 큰 그림용 (선택 버튼은 글자)
 const OUTCOME_TEXT = { win: '승리', draw: '무승부', lose: '패배' };
 
 // 내역 한 줄에 보여줄 문구/값/색상
@@ -600,48 +601,79 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidePanel, user]);
 
-  // 칭찬 스티커 순위 (상위만 읽어서 읽기 횟수를 아낌: 탭을 열 때 1번, 1분 안에는 다시 읽지 않음)
-  const RANK_SHOW = 20; // 화면에 보여주는 인원
-  const RANK_FETCH = 25; // 관리자 계정이 섞여 있을 수 있어 조금 더 읽어서 거름
-  const [ranking, setRanking] = useState([]);
+  // 칭찬 스티커 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
+  // 읽기 횟수를 아끼려고 탭을 열 때 50명(번호 10개 분량)씩만 읽고, 1분 안에는 다시 읽지 않음
+  const RANK_VIEW = 5; // 한 페이지에 보여주는 인원
+  const RANK_GROUP = 10; // 페이지 번호를 한 묶음에 보여주는 개수
+  const RANK_FETCH = RANK_VIEW * RANK_GROUP; // 서버에서 한 번에 읽어오는 인원
+  const [rankRaw, setRankRaw] = useState([]);
+  const [rankCursor, setRankCursor] = useState(null);
+  const [rankHasMore, setRankHasMore] = useState(false);
   const [rankingLoading, setRankingLoading] = useState(false);
+  const [rankingMoreLoading, setRankingMoreLoading] = useState(false);
   const [rankingError, setRankingError] = useState(false);
   const [rankingAt, setRankingAt] = useState(0);
+  const [rankPage, setRankPage] = useState(1);
 
-  const loadRanking = async (force = false) => {
-    if (!user || rankingLoading) return;
-    if (!force && Date.now() - rankingAt < 60000) return;
-    setRankingLoading(true);
+  const loadRanking = async (more = false, force = false) => {
+    if (!user) return 0;
+    if (!more && !force && Date.now() - rankingAt < 60000) return 0;
+    if (more) setRankingMoreLoading(true);
+    else { setRankingLoading(true); setRankPage(1); }
     setRankingError(false);
+    let fetched = 0;
     try {
-      const snap = await getDocs(query(collection(db, 'users'), orderBy('gold', 'desc'), limit(RANK_FETCH)));
-      const list = snap.docs
-        .map((d) => ({ uid: d.id, ...d.data() }))
-        .filter((u) => u.isAdmin !== true)
-        .slice(0, RANK_SHOW);
-      // 같은 개수는 같은 순위 (예: 1, 1, 3)
-      let prevGold = null;
-      let prevRank = 0;
-      const ranked = list.map((u, i) => {
-        const g = u.gold ?? 0;
-        const rank = g === prevGold ? prevRank : i + 1;
-        prevGold = g;
-        prevRank = rank;
-        return { uid: u.uid, userId: u.userId || '', gold: g, rank };
-      });
-      setRanking(ranked);
-      setRankingAt(Date.now());
+      const constraints = [orderBy('gold', 'desc')];
+      if (more && rankCursor) constraints.push(startAfter(rankCursor));
+      constraints.push(limit(RANK_FETCH));
+      const snap = await getDocs(query(collection(db, 'users'), ...constraints));
+      const rows = snap.docs.map((d) => ({
+        uid: d.id, userId: d.data().userId || '', gold: d.data().gold ?? 0, isAdmin: d.data().isAdmin === true,
+      }));
+      fetched = rows.length;
+      setRankRaw((prev) => (more ? [...prev, ...rows] : rows));
+      setRankCursor(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : rankCursor);
+      setRankHasMore(snap.docs.length === RANK_FETCH);
+      if (!more) setRankingAt(Date.now());
     } catch (error) {
       console.error('순위 불러오기 실패:', error);
       setRankingError(true);
     }
     setRankingLoading(false);
+    setRankingMoreLoading(false);
+    return fetched;
   };
 
   useEffect(() => {
-    if (activeTab === 'ranking') loadRanking(false);
+    if (activeTab === 'ranking') loadRanking(false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, user]);
+
+  // 관리자 계정은 순위에서 빼고, 같은 개수는 같은 순위 (예: 1, 1, 3)
+  let rankPrevGold = null;
+  let rankPrevRank = 0;
+  const rankList = rankRaw.filter((u) => !u.isAdmin).map((u, i) => {
+    const rank = u.gold === rankPrevGold ? rankPrevRank : i + 1;
+    rankPrevGold = u.gold;
+    rankPrevRank = rank;
+    return { ...u, rank };
+  });
+  const rankTotalPages = Math.max(1, Math.ceil(rankList.length / RANK_VIEW));
+  const rankPageNow = Math.min(rankPage, rankTotalPages);
+  const rankPagerStart = Math.floor((rankPageNow - 1) / RANK_GROUP) * RANK_GROUP + 1;
+  const rankPagerNumbers = Array.from({ length: RANK_GROUP }, (_, i) => rankPagerStart + i).filter((n) => n <= rankTotalPages);
+  const rankCanNext = rankPageNow < rankTotalPages || rankHasMore;
+  const myRank = rankList.find((r) => user && r.uid === user.uid);
+
+  const goRankPrev = () => setRankPage(Math.max(1, rankPageNow - 1));
+  const goRankNext = async () => {
+    if (rankPageNow < rankTotalPages) {
+      setRankPage(rankPageNow + 1);
+    } else if (rankHasMore) {
+      const added = await loadRanking(true);
+      if (added > 0) setRankPage(rankPageNow + 1);
+    }
+  };
 
   const hasItems = Object.values(inventory).some((c) => c > 0);
   const displayUserId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '플레이어';
@@ -899,13 +931,13 @@ export default function App() {
           <div style={styles.vsRow}>
             <div style={styles.handBox}>
               <div style={styles.handWho}>나</div>
-              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>{HANDS[selectedChoice]}</div>
+              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>{HAND_EMOJI[selectedChoice]}</div>
             </div>
             <div style={styles.vsText}>VS</div>
             <div style={styles.handBox}>
               <div style={styles.handWho}>상대</div>
               <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>
-                {isFlipping ? '…' : (cpuChoice ? HANDS[cpuChoice] : '?')}
+                {isFlipping ? '…' : (cpuChoice ? HAND_EMOJI[cpuChoice] : '?')}
               </div>
             </div>
           </div>
@@ -1166,19 +1198,21 @@ export default function App() {
       {activeTab === 'ranking' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
-          <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>상위 {RANK_SHOW}명 · 같은 개수는 공동 순위예요</p>
+          <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>
+            {RANK_VIEW}명씩 보여줘요 · 같은 개수는 공동 순위예요{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
+          </p>
 
           <div style={{ width: '100%' }}>
-            {rankingLoading && ranking.length === 0 ? (
+            {rankingLoading && rankList.length === 0 ? (
               <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
             ) : rankingError ? (
               <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
                 순위를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
               </p>
-            ) : ranking.length === 0 ? (
+            ) : rankList.length === 0 ? (
               <p style={{ ...styles.subText, textAlign: 'center' }}>아직 순위가 없습니다.</p>
             ) : (
-              ranking.map((r) => {
+              rankList.slice((rankPageNow - 1) * RANK_VIEW, rankPageNow * RANK_VIEW).map((r) => {
                 const mine = r.uid === user.uid;
                 const medal = r.rank === 1 ? '#FBBF24' : r.rank === 2 ? '#D5DCE8' : r.rank === 3 ? '#D9A06B' : null;
                 return (
@@ -1201,12 +1235,40 @@ export default function App() {
             )}
           </div>
 
-          {!isAdmin && ranking.length > 0 && !ranking.some((r) => r.uid === user.uid) && (
-            <p style={{ ...styles.subText, marginTop: '4px' }}>내 순위: {RANK_SHOW}위 밖 · 보유 {fmt(gold)}</p>
+          {!rankingLoading && !rankingError && rankList.length > 0 && (rankTotalPages > 1 || rankHasMore) && (
+            <div style={{ ...styles.pager, width: '100%' }}>
+              <button
+                onClick={goRankPrev}
+                disabled={rankPageNow <= 1 || rankingMoreLoading}
+                aria-label="이전 페이지"
+                style={{ ...styles.pagerArrow, opacity: rankPageNow <= 1 ? 0.3 : 1 }}
+              >
+                ‹
+              </button>
+              <div style={styles.pagerNums}>
+                {rankPagerNumbers.map((n) => (
+                  <button
+                    key={n}
+                    onClick={() => setRankPage(n)}
+                    style={{ ...styles.pagerNum, ...(n === rankPageNow ? styles.pagerNumOn : null) }}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={goRankNext}
+                disabled={!rankCanNext || rankingMoreLoading}
+                aria-label="다음 페이지"
+                style={{ ...styles.pagerArrow, opacity: !rankCanNext || rankingMoreLoading ? 0.3 : 1 }}
+              >
+                ›
+              </button>
+            </div>
           )}
 
           <button
-            onClick={() => loadRanking(true)}
+            onClick={() => loadRanking(false, true)}
             disabled={rankingLoading}
             style={{ ...styles.logoutBtn, marginTop: '12px', opacity: rankingLoading ? 0.5 : 1 }}
           >
@@ -1278,7 +1340,7 @@ const styles = {
   handFace: {
     width: '96px', height: '96px', borderRadius: '8px', boxSizing: 'border-box',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontSize: '26px', fontWeight: '800', color: '#FFFFFF',
+    fontSize: '52px', lineHeight: 1, fontWeight: '800', color: '#FFFFFF',
     background: 'linear-gradient(160deg, rgba(130,160,235,0.4), rgba(25,40,100,0.7))',
     border: '1px solid rgba(160,190,255,0.35)', boxShadow: 'inset 0 0 0 3px rgba(10,20,50,0.35)',
   },
