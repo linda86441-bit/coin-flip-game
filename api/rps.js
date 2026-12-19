@@ -1,11 +1,16 @@
-// Vercel 서버 함수: 동전 던지기 결과를 서버에서 정합니다.
-// 위치: 프로젝트 맨 위 폴더의 api/flip.js  (src 폴더 안이 아님!)
+// Vercel 서버 함수: 가위바위보 결과를 서버에서 정합니다. (브라우저에서 조작 불가)
+// 위치: 프로젝트 맨 위 폴더의 api/rps.js  (src 폴더 안이 아님!)
 // 필요한 설정: Vercel 환경변수 FIREBASE_SERVICE_ACCOUNT = 서비스 계정 키 JSON 파일의 전체 내용
 const crypto = require('crypto');
 const { initializeApp, getApps, cert } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 
 const DAILY_GAMES = 5;
+
+// 환급 배율: 승리 2배, 무승부 1배, 패배 0.5배 (소수점은 버림)
+const HANDS = ['rock', 'paper', 'scissors'];
+const BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' }; // 왼쪽이 오른쪽을 이김
+const refund = (outcome, bet) => (outcome === 'win' ? bet * 2 : outcome === 'draw' ? bet : Math.floor(bet * 0.5));
 const today = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); // KST
 
 class HttpError extends Error {
@@ -65,10 +70,10 @@ module.exports = async (req, res) => {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const bet = body.bet;
     const choice = body.choice;
-    if (!Number.isSafeInteger(bet) || bet < 1 || bet > 1e9) throw new HttpError(400, '베팅 금액이 올바르지 않아요.');
-    if (choice !== 'front' && choice !== 'back') throw new HttpError(400, '앞면/뒷면 선택이 올바르지 않아요.');
+    if (!Number.isSafeInteger(bet) || bet < 1 || bet > 1e9) throw new HttpError(400, '베팅할 개수가 올바르지 않아요.');
+    if (!HANDS.includes(choice)) throw new HttpError(400, '가위/바위/보 선택이 올바르지 않아요.');
 
-    // 3) 트랜잭션: 최신 값을 읽고 → 결과를 정하고 → 골드/횟수/내역을 한 번에 저장
+    // 3) 트랜잭션: 최신 값을 읽고 → 결과를 정하고 → 칭찬 스티커/횟수/내역을 한 번에 저장
     const db = getFirestore();
     const ref = db.doc(`users/${uid}`);
     const out = await db.runTransaction(async (tx) => {
@@ -78,36 +83,38 @@ module.exports = async (req, res) => {
       const isAdmin = d.isAdmin === true;
       const t = today();
       const games = d.lastPlayDate === t ? (d.remainingGames ?? DAILY_GAMES) : DAILY_GAMES;
-      const gold = d.gold ?? 0;
+      const stickers = d.gold ?? 0; // 저장 필드 이름은 gold 그대로 (화면에서만 '칭찬 스티커'로 표시)
 
       if (games <= 0) throw new HttpError(400, '오늘 남은 게임 횟수가 없어요.');
-      if (!isAdmin && bet > gold) throw new HttpError(400, '골드가 부족해요.');
+      if (!isAdmin && bet > stickers) throw new HttpError(400, '칭찬 스티커가 부족해요.');
 
-      const result = crypto.randomInt(2) === 0 ? 'front' : 'back';
-      const win = result === choice;
-      // 이기면 +베팅×2, 지면 -베팅 (기존 규칙 그대로). 관리자는 골드 변화 없음
-      const delta = isAdmin ? 0 : (win ? bet * 2 : -bet);
-      const newGold = gold + delta;
+      const cpu = HANDS[crypto.randomInt(3)];
+      const outcome = choice === cpu ? 'draw' : (BEATS[choice] === cpu ? 'win' : 'lose');
+      const payout = refund(outcome, bet);
+      const delta = isAdmin ? 0 : payout - bet; // 베팅한 만큼 내고 환급을 받음 (승리 +베팅, 무승부 0, 패배 -절반)
+      const newStickers = stickers + delta;
       const remainingGames = games - 1;
 
-      tx.update(ref, { gold: newGold, remainingGames, lastPlayDate: t });
+      tx.update(ref, { gold: newStickers, remainingGames, lastPlayDate: t });
       if (!isAdmin) {
         tx.set(db.collection('transfers').doc(), {
-          type: 'flip',
+          type: 'rps',
           uids: [uid],
           fromUid: uid,
           fromId: d.userId || '',
+          outcome,
+          bet,
           amount: delta,
           createdAt: FieldValue.serverTimestamp(),
         });
       }
-      return { result, win, delta, gold: newGold, remainingGames };
+      return { cpu, outcome, payout, delta, gold: newStickers, remainingGames };
     });
 
     return res.status(200).json(out);
   } catch (e) {
     if (e instanceof HttpError) return res.status(e.status).json({ error: e.message });
-    console.error('flip error:', e);
+    console.error('rps error:', e);
     return res.status(500).json({ error: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.' });
   }
 };

@@ -35,40 +35,56 @@ const errMsg = (e) => {
   return (e && e.message) || '알 수 없는 오류가 발생했어요.';
 };
 
+// 칭찬 스티커 표시: 00개
+const fmt = (n) => `${(n || 0).toLocaleString()}개`;
+
+// 가위바위보
+const HANDS = { scissors: '가위', rock: '바위', paper: '보' };
+const HAND_ORDER = ['scissors', 'rock', 'paper'];
+const OUTCOME_TEXT = { win: '승리', draw: '무승부', lose: '패배' };
+
 // 내역 한 줄에 보여줄 문구/값/색상
 const historyView = (h, myUid) => {
   const sent = h.fromUid === myUid;
   const qty = h.qty || 1;
-  const gold = `${(h.amount || 0).toLocaleString()} G`;
+  const stk = fmt(h.amount);
   switch (h.type) {
     case 'buy':
-      return { label: `🛒 ${itemLabel(h.item)} ×${qty} 구매`, value: h.amount > 0 ? `-${gold}` : '무료', color: '#CFE0FF' };
-    case 'flip':
+      return { label: `🛒 ${itemLabel(h.item)} ×${qty} 구매`, value: h.amount > 0 ? `-${stk}` : '무료', color: '#CFE0FF' };
+    case 'rps': {
+      const o = h.outcome || (h.amount > 0 ? 'win' : h.amount < 0 ? 'lose' : 'draw');
+      return {
+        label: `🎮 가위바위보 · ${OUTCOME_TEXT[o]}`,
+        value: o === 'draw' ? '±0개' : `${h.amount > 0 ? '+' : '-'}${fmt(Math.abs(h.amount || 0))}`,
+        color: o === 'win' ? '#FBBF24' : o === 'lose' ? '#FF4D6D' : '#CFE0FF',
+      };
+    }
+    case 'flip': // 예전 동전 던지기 기록
       return {
         label: h.amount > 0 ? '🎲 동전 던지기 · 승리' : '🎲 동전 던지기 · 패배',
-        value: `${h.amount > 0 ? '+' : '-'}${Math.abs(h.amount || 0).toLocaleString()} G`,
+        value: `${h.amount > 0 ? '+' : '-'}${fmt(Math.abs(h.amount || 0))}`,
         color: h.amount > 0 ? '#FBBF24' : '#FF4D6D',
       };
     case 'use':
       return { label: `✓ ${itemLabel(h.item)} 사용`, value: `-${itemLabel(h.item)} ×${qty}`, color: '#9DB0D6' };
     case 'grant':
-      return { label: sent ? `🎁 ${h.toId}에게 포인트 지급` : '🎁 포인트 지급', value: `+${gold}`, color: '#FBBF24' };
+      return { label: sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급', value: `+${stk}`, color: '#FBBF24' };
     case 'item':
       return {
         label: sent ? `→ ${h.toId}에게 보냄` : `← ${h.fromId}에게 받음`,
         value: `${sent ? '-' : '+'}${itemLabel(h.item)} ×${qty}`,
         color: sent ? '#FF4D6D' : '#CFE0FF',
       };
-    default: // 'gold'
+    default: // 'gold' (칭찬 스티커 양도)
       return {
         label: sent ? `→ ${h.toId}에게 보냄` : `← ${h.fromId}에게 받음`,
-        value: `${sent ? '-' : '+'}${gold}`,
+        value: `${sent ? '-' : '+'}${stk}`,
         color: sent ? '#FF4D6D' : '#CFE0FF',
       };
   }
 };
 
-// 하루에 주어지는 동전 던지기 횟수
+// 하루에 주어지는 게임 횟수
 const DAILY_GAMES = 5;
 
 // 오늘 날짜 문자열 (예: 2026-10-20) - 한국 시간(KST) 기준
@@ -85,13 +101,15 @@ body {
     #0B1330;
 }
 * { font-family: 'Pretendard', -apple-system, 'Segoe UI', 'Noto Sans KR', sans-serif; }
-@keyframes coinSpin {
-  0%   { transform: perspective(600px) rotateY(0deg) translateY(0); }
-  50%  { transform: perspective(600px) rotateY(900deg) translateY(-44px); }
-  100% { transform: perspective(600px) rotateY(1800deg) translateY(0); }
+@keyframes handShake {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  20% { transform: translateY(-14px) rotate(-8deg); }
+  40% { transform: translateY(0) rotate(6deg); }
+  60% { transform: translateY(-14px) rotate(-6deg); }
+  80% { transform: translateY(0) rotate(4deg); }
 }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-.coin-flip { animation: coinSpin 0.8s ease-in-out; }
+.hand-shake { animation: handShake 0.8s ease-in-out; }
 .app { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 button { transition: transform .12s ease, filter .12s ease; }
 button:not(:disabled):hover { filter: brightness(1.12); }
@@ -103,7 +121,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // 현재 메뉴 탭: 'game' | 'shop' | 'transfer'
+  // 현재 메뉴 탭: 'game' | 'shop' | 'transfer' | 'ranking'
   const [activeTab, setActiveTab] = useState('game');
 
   // 로그인 입력값
@@ -123,20 +141,20 @@ export default function App() {
   // 날짜가 바뀌었으면 자동으로 하루 횟수로 초기화된 값으로 계산
   const currentRemaining = lastPlayDate === getTodayString() ? remainingGames : DAILY_GAMES;
 
-  // 동전 던지기 상태
-  const [selectedChoice, setSelectedChoice] = useState('front');
-  const [betAmount, setBetAmount] = useState(100);
-  const [isFlipping, setIsFlipping] = useState(false);
-  const [currentCoinDisplay, setCurrentCoinDisplay] = useState('FRONT');
+  // 가위바위보 상태
+  const [selectedChoice, setSelectedChoice] = useState('rock');
+  const [betAmount, setBetAmount] = useState(5);
+  const [isFlipping, setIsFlipping] = useState(false); // 게임 진행 중
+  const [cpuChoice, setCpuChoice] = useState(null);
   const [resultMessage, setResultMessage] = useState('');
-  const [resultType, setResultType] = useState('');
+  const [resultType, setResultType] = useState(''); // 'win' | 'draw' | 'lose'
 
   // 양도 서브 탭: 'gold' | 'item'
   const [transferType, setTransferType] = useState('gold');
 
-  // 골드 양도 상태
+  // 칭찬 스티커 양도 상태
   const [targetUserId, setTargetUserId] = useState('');
-  const [transferAmount, setTransferAmount] = useState(100);
+  const [transferAmount, setTransferAmount] = useState(1);
 
   // 아이템 양도 상태
   const [targetItemUserId, setTargetItemUserId] = useState('');
@@ -222,7 +240,7 @@ export default function App() {
     setInputPw('');
   };
 
-  // 동전 던지기: 결과는 서버(/api/flip)가 정합니다 (브라우저에서 조작 불가)
+  // 가위바위보: 결과는 서버(/api/rps)가 정합니다 (브라우저에서 조작 불가)
   const handleFlipCoin = async () => {
     if (isFlipping) return;
     if (currentRemaining <= 0) {
@@ -231,17 +249,18 @@ export default function App() {
     }
     const bet = Math.floor(Number(betAmount));
     if (!bet || bet <= 0 || (!isAdmin && bet > gold)) {
-      alert('베팅 금액을 다시 확인해 주세요.');
+      alert('베팅할 칭찬 스티커 수를 다시 확인해 주세요.');
       return;
     }
 
     setIsFlipping(true);
     setResultMessage('');
     setResultType('');
+    setCpuChoice(null);
 
     try {
       const idToken = await user.getIdToken();
-      const request = fetch('/api/flip', {
+      const request = fetch('/api/rps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
         body: JSON.stringify({ bet, choice: selectedChoice })
@@ -250,33 +269,32 @@ export default function App() {
         if (!resp.ok) throw new Error(body.error || '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
         return body;
       });
-      // 동전 도는 연출(0.8초)과 서버 응답을 함께 기다림
+      // 손 흔드는 연출(0.8초)과 서버 응답을 함께 기다림
       const [data] = await Promise.all([request, new Promise((r) => setTimeout(r, 800))]);
 
-      const sideName = data.result === 'front' ? '앞면(해)' : '뒷면(달)';
-      setCurrentCoinDisplay(data.result === 'front' ? 'FRONT' : 'BACK');
-      if (data.win) {
-        setResultMessage(`🎉 축하합니다! 동전은 [${sideName}]이었습니다.${isAdmin ? '' : ` +${data.delta} 골드 획득!`}`);
-        setResultType('win');
-      } else {
-        setResultMessage(`💀 아쉽네요! 동전은 [${sideName}]이었습니다.${isAdmin ? '' : ` -${Math.abs(data.delta)} 골드`}`);
-        setResultType('lose');
-      }
+      const vs = `${HANDS[selectedChoice]} vs ${HANDS[data.cpu]}`;
+      const change = data.delta > 0 ? `+${fmt(data.delta)}` : data.delta < 0 ? `-${fmt(Math.abs(data.delta))}` : '변동 없음';
+      const tail = isAdmin ? '' : ` → ${change}`;
+      if (data.outcome === 'win') setResultMessage(`🎉 승리! ${vs} · 2배 환급${tail}`);
+      else if (data.outcome === 'draw') setResultMessage(`🤝 무승부! ${vs} · 1배 환급${tail}`);
+      else setResultMessage(`💀 패배! ${vs} · 0.5배 환급${tail}`);
+      setResultType(data.outcome);
+      setCpuChoice(data.cpu);
       setGold(data.gold);
       setRemainingGames(data.remainingGames);
       setLastPlayDate(getTodayString());
     } catch (error) {
-      console.error('동전 던지기 실패:', error);
-      alert(`게임을 진행하지 못했어요. 골드와 횟수는 그대로예요.\n${errMsg(error)}`);
+      console.error('가위바위보 실패:', error);
+      alert(`게임을 진행하지 못했어요. 칭찬 스티커와 횟수는 그대로예요.\n${errMsg(error)}`);
     }
     setIsFlipping(false);
   };
 
-  // 아이템 구매 로직 (저장된 최신 골드/아이템을 읽어서 계산 → 다른 사람에게 받은 골드가 덮어써지지 않음)
+  // 아이템 구매 로직 (저장된 최신 칭찬 스티커/아이템을 읽어서 계산 → 다른 사람에게 받은 것이 덮어써지지 않음)
   const handleBuyItem = async (item, qty = 1) => {
     const totalPrice = item.price * qty;
     if (!isAdmin && gold < totalPrice) {
-      alert('골드가 부족합니다!');
+      alert('칭찬 스티커가 부족합니다!');
       return;
     }
 
@@ -289,7 +307,7 @@ export default function App() {
         if (!snap.exists()) throw new Error('내 계정 정보를 찾을 수 없습니다.');
         const data = snap.data();
         const nowGold = data.gold ?? 0;
-        if (!isAdmin && nowGold < totalPrice) throw new Error('골드가 부족합니다!');
+        if (!isAdmin && nowGold < totalPrice) throw new Error('칭찬 스티커가 부족합니다!');
         const inv = toInv(data.inventory);
         const newGold = isAdmin ? nowGold : nowGold - totalPrice;
         const newInventory = { ...inv, [item.id]: (inv[item.id] || 0) + qty };
@@ -313,11 +331,11 @@ export default function App() {
       alert(`[${item.name}] ${qty}개를 성공적으로 구매하셨습니다!`);
     } catch (error) {
       console.error('구매 저장 실패:', error);
-      alert(`구매에 실패했어요. 골드는 차감되지 않았어요.\n${errMsg(error)}`);
+      alert(`구매에 실패했어요. 칭찬 스티커는 차감되지 않았어요.\n${errMsg(error)}`);
     }
   };
 
-  // 골드 양도(송금) 로직
+  // 칭찬 스티커 양도(송금) 로직
   const handleTransferGold = async (e) => {
     e.preventDefault();
     const cleanTargetId = targetUserId.trim();
@@ -329,12 +347,12 @@ export default function App() {
 
     const currentDisplayId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
     if (cleanTargetId === currentDisplayId) {
-      alert('본인 계정으로는 골드를 보낼 수 없습니다.');
+      alert('본인 계정으로는 칭찬 스티커를 보낼 수 없습니다.');
       return;
     }
 
     if (transferAmount <= 0 || (!isAdmin && transferAmount > gold)) {
-      alert('양도할 골드 수량을 다시 확인해주세요.');
+      alert('양도할 칭찬 스티커 수를 다시 확인해주세요.');
       return;
     }
 
@@ -358,7 +376,7 @@ export default function App() {
 
         const myData = myDoc.data();
         if (!isAdmin && (myData.gold ?? 0) < transferAmount) {
-          throw new Error("골드가 부족합니다.");
+          throw new Error("칭찬 스티커가 부족합니다.");
         }
 
         const targetData = targetDoc.data();
@@ -383,11 +401,11 @@ export default function App() {
       });
       if (goldAfter !== null) setGold(goldAfter);
 
-      alert(`[${cleanTargetId}] 님에게 ${transferAmount.toLocaleString()} G를 성공적으로 전달했습니다!`);
+      alert(`[${cleanTargetId}] 님에게 칭찬 스티커 ${fmt(transferAmount)}를 성공적으로 전달했습니다!`);
       setTargetUserId('');
     } catch (error) {
-      console.error("골드 양도 실패:", error);
-      alert(`골드 양도 실패: ${errMsg(error)}`);
+      console.error("칭찬 스티커 양도 실패:", error);
+      alert(`칭찬 스티커 양도 실패: ${errMsg(error)}`);
     }
   };
 
@@ -582,6 +600,49 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidePanel, user]);
 
+  // 칭찬 스티커 순위 (상위만 읽어서 읽기 횟수를 아낌: 탭을 열 때 1번, 1분 안에는 다시 읽지 않음)
+  const RANK_SHOW = 20; // 화면에 보여주는 인원
+  const RANK_FETCH = 25; // 관리자 계정이 섞여 있을 수 있어 조금 더 읽어서 거름
+  const [ranking, setRanking] = useState([]);
+  const [rankingLoading, setRankingLoading] = useState(false);
+  const [rankingError, setRankingError] = useState(false);
+  const [rankingAt, setRankingAt] = useState(0);
+
+  const loadRanking = async (force = false) => {
+    if (!user || rankingLoading) return;
+    if (!force && Date.now() - rankingAt < 60000) return;
+    setRankingLoading(true);
+    setRankingError(false);
+    try {
+      const snap = await getDocs(query(collection(db, 'users'), orderBy('gold', 'desc'), limit(RANK_FETCH)));
+      const list = snap.docs
+        .map((d) => ({ uid: d.id, ...d.data() }))
+        .filter((u) => u.isAdmin !== true)
+        .slice(0, RANK_SHOW);
+      // 같은 개수는 같은 순위 (예: 1, 1, 3)
+      let prevGold = null;
+      let prevRank = 0;
+      const ranked = list.map((u, i) => {
+        const g = u.gold ?? 0;
+        const rank = g === prevGold ? prevRank : i + 1;
+        prevGold = g;
+        prevRank = rank;
+        return { uid: u.uid, userId: u.userId || '', gold: g, rank };
+      });
+      setRanking(ranked);
+      setRankingAt(Date.now());
+    } catch (error) {
+      console.error('순위 불러오기 실패:', error);
+      setRankingError(true);
+    }
+    setRankingLoading(false);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'ranking') loadRanking(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, user]);
+
   const hasItems = Object.values(inventory).some((c) => c > 0);
   const displayUserId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '플레이어';
 
@@ -599,7 +660,7 @@ export default function App() {
           <h1 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>데이터를 불러오지 못했어요</h1>
           <p style={{ ...styles.subtitle, lineHeight: 1.6, textAlign: 'center' }}>
             접속자가 많거나 일시적인 문제일 수 있어요.<br />
-            내 골드와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주세요.
+            내 칭찬 스티커와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주세요.
           </p>
           <button onClick={() => window.location.reload()} style={styles.actionBtn}>다시 시도</button>
           <button onClick={handleLogout} style={{ ...styles.logoutBtn, marginTop: '12px' }}>로그아웃</button>
@@ -615,7 +676,7 @@ export default function App() {
       <style>{globalCss}</style>
         <div style={{ ...styles.gameCard, maxWidth: '380px' }}>
           <div style={{ fontSize: '32px', marginBottom: '8px' }}>🛒</div>
-          <h1 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '4px' }}>SHOP 로그인</h1>
+          <h1 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '4px' }}>Fix-d-Store 로그인</h1>
           <p style={styles.subtitle}>발급받은 아이디로 로그인하세요</p>
 
           <form onSubmit={handleLoginSubmit} style={{ width: '100%' }}>
@@ -655,7 +716,7 @@ export default function App() {
       <style>{globalCss}</style>
       {/* 상단 헤더 */}
       <div className="hdr" style={styles.header}>
-        <div style={styles.headerTitle}>SHOP</div>
+        <div style={styles.headerTitle}>Fix-d-Store</div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{ fontSize: '12px', color: '#9DB0D6' }}>
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
@@ -684,8 +745,8 @@ export default function App() {
         {sidePanel === 'info' && (
           <>
             <div style={styles.infoRow}>
-              <span>보유 골드</span>
-              <b style={{ color: '#FBBF24', fontSize: '18px' }}>{isAdmin ? '∞ 무제한' : `${gold.toLocaleString()} G`}</b>
+              <span>보유 칭찬 스티커</span>
+              <b style={{ color: '#FBBF24', fontSize: '18px' }}>{isAdmin ? '∞ 무제한' : fmt(gold)}</b>
             </div>
             <div style={{ ...styles.infoRow, alignItems: 'flex-start' }}>
               <span style={{ whiteSpace: 'nowrap' }}>보유 아이템</span>
@@ -801,12 +862,23 @@ export default function App() {
         >
           💸 양도
         </button>
+        <button
+          onClick={() => setActiveTab('ranking')}
+          style={{
+            ...styles.tabBtn,
+            backgroundColor: activeTab === 'ranking' ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+            color: activeTab === 'ranking' ? '#CFE0FF' : '#9DB0D6',
+          }}
+        >
+          🏆 순위
+        </button>
       </div>
 
       {/* TAB 1: 게임 */}
       {activeTab === 'game' && (
         <div className="main" style={styles.gameCard}>
-          <div style={styles.gameTitle}>[ 동전 던지기 ]</div>
+          <div style={styles.gameTitle}>[ 가위바위보 ]</div>
+          <p style={{ ...styles.subText, marginTop: 0, marginBottom: '10px' }}>승리 2배 · 무승부 1배 · 패배 0.5배 환급 (소수점은 버림)</p>
 
           <div style={{
             display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '6px 14px',
@@ -824,38 +896,43 @@ export default function App() {
             <b style={{ fontSize: '16px', color: currentRemaining > 0 ? '#FFFFFF' : '#FF4D6D' }}>{currentRemaining}회</b>
           </div>
 
-          <div className={isFlipping ? 'coin coin-flip' : 'coin'} style={styles.coinCircle}>
-            {currentCoinDisplay === 'FRONT' ? '☀️' : '🌙'}
+          <div style={styles.vsRow}>
+            <div style={styles.handBox}>
+              <div style={styles.handWho}>나</div>
+              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>{HANDS[selectedChoice]}</div>
+            </div>
+            <div style={styles.vsText}>VS</div>
+            <div style={styles.handBox}>
+              <div style={styles.handWho}>상대</div>
+              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>
+                {isFlipping ? '…' : (cpuChoice ? HANDS[cpuChoice] : '?')}
+              </div>
+            </div>
           </div>
 
           <p style={styles.subText}>선택하세요</p>
           <div style={styles.buttonGroup}>
-            <button
-              onClick={() => { setSelectedChoice('front'); setCurrentCoinDisplay('FRONT'); }}
-              style={{
-                ...styles.choiceBtn,
-                backgroundColor: selectedChoice === 'front' ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
-                borderColor: selectedChoice === 'front' ? '#CFE0FF' : 'rgba(160,190,255,0.22)',
-              }}
-            >
-              ☀️ 앞면 (해)
-            </button>
-            <button
-              onClick={() => { setSelectedChoice('back'); setCurrentCoinDisplay('BACK'); }}
-              style={{
-                ...styles.choiceBtn,
-                backgroundColor: selectedChoice === 'back' ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
-                borderColor: selectedChoice === 'back' ? '#CFE0FF' : 'rgba(160,190,255,0.22)',
-              }}
-            >
-              🌙 뒷면 (달)
-            </button>
+            {HAND_ORDER.map((h) => (
+              <button
+                key={h}
+                onClick={() => setSelectedChoice(h)}
+                disabled={isFlipping}
+                style={{
+                  ...styles.choiceBtn,
+                  backgroundColor: selectedChoice === h ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                  borderColor: selectedChoice === h ? '#CFE0FF' : 'rgba(160,190,255,0.22)',
+                }}
+              >
+                {HANDS[h]}
+              </button>
+            ))}
           </div>
 
           <div style={{ width: '100%', marginBottom: '16px' }}>
-            <label style={{ display: 'block', fontSize: '12px', color: '#9CA3AF', marginBottom: '6px' }}>베팅 금액</label>
+            <label style={{ display: 'block', fontSize: '12px', color: '#9CA3AF', marginBottom: '6px' }}>베팅할 칭찬 스티커 수</label>
             <input
               type="number"
+              min="1"
               value={betAmount}
               onChange={(e) => setBetAmount(Number(e.target.value))}
               style={styles.input}
@@ -870,14 +947,14 @@ export default function App() {
               opacity: (isFlipping || currentRemaining <= 0) ? 0.5 : 1,
             }}
           >
-            {isFlipping ? '동전 던지는 중...' : '동전 던지기!'}
+            {isFlipping ? '가위바위보...' : '대결하기!'}
           </button>
 
           {resultMessage && (
             <div style={{
               ...styles.resultBox,
-              borderColor: resultType === 'win' ? '#10B981' : '#EF4444',
-              color: resultType === 'win' ? '#6EE7B7' : '#FCA5A5'
+              borderColor: resultType === 'win' ? '#10B981' : resultType === 'draw' ? '#7C9CFF' : '#EF4444',
+              color: resultType === 'win' ? '#6EE7B7' : resultType === 'draw' ? '#CFE0FF' : '#FCA5A5'
             }}>
               {resultMessage}
             </div>
@@ -889,7 +966,7 @@ export default function App() {
       {activeTab === 'shop' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
-          <p style={styles.subText}>골드를 사용하여 필요한 아이템을 구매하세요</p>
+          <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매하세요</p>
 
           <div style={styles.shopGrid}>
             {shopItems.map((item) => {
@@ -899,7 +976,7 @@ export default function App() {
               const cantBuy = !isAdmin && gold < total;
               return (
                 <div key={item.id} style={styles.shopCard}>
-                  <div style={styles.priceTag}>{item.price.toLocaleString()}</div>
+                  <div style={styles.priceTag}>{fmt(item.price)}</div>
                   <div style={styles.thumb}>
                     {item.img && !imgFailed[item.id] ? (
                       <img
@@ -932,7 +1009,7 @@ export default function App() {
                     disabled={cantBuy}
                     style={{ ...styles.buyBtn, opacity: cantBuy ? 0.45 : 1, cursor: cantBuy ? 'not-allowed' : 'pointer' }}
                   >
-                    {isAdmin ? `${qty}개 구매 (무료)` : `${qty}개 구매 · ${total.toLocaleString()} G`}
+                    {isAdmin ? `${qty}개 구매 (무료)` : `${qty}개 구매 · 스티커 ${fmt(total)}`}
                   </button>
                 </div>
               );
@@ -955,7 +1032,7 @@ export default function App() {
                 color: transferType === 'gold' ? '#CFE0FF' : '#9DB0D6',
               }}
             >
-              {isAdmin ? '🎁 포인트 지급' : '💰 골드 양도'}
+              {isAdmin ? '🎁 스티커 지급' : '💰 스티커 양도'}
             </button>
             <button
               onClick={() => setTransferType('item')}
@@ -984,7 +1061,7 @@ export default function App() {
               </div>
 
               <div style={{ marginBottom: '20px', textAlign: 'left' }}>
-                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>{isAdmin ? '지급할 포인트' : '보낼 골드 수량'}</label>
+                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>{isAdmin ? '지급할 칭찬 스티커 수' : '보낼 칭찬 스티커 수'}</label>
                 <input
                   type="number"
                   value={transferAmount}
@@ -994,7 +1071,7 @@ export default function App() {
               </div>
 
               <button type="submit" style={styles.actionBtn}>
-                {isAdmin ? '포인트 지급하기' : '골드 전달하기'}
+                {isAdmin ? '칭찬 스티커 지급하기' : '칭찬 스티커 전달하기'}
               </button>
             </form>
           )}
@@ -1084,6 +1161,59 @@ export default function App() {
           )}
         </div>
       )}
+
+      {/* TAB 4: 칭찬 스티커 순위 */}
+      {activeTab === 'ranking' && (
+        <div className="main" style={styles.gameCard}>
+          <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
+          <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>상위 {RANK_SHOW}명 · 같은 개수는 공동 순위예요</p>
+
+          <div style={{ width: '100%' }}>
+            {rankingLoading && ranking.length === 0 ? (
+              <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
+            ) : rankingError ? (
+              <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
+                순위를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
+              </p>
+            ) : ranking.length === 0 ? (
+              <p style={{ ...styles.subText, textAlign: 'center' }}>아직 순위가 없습니다.</p>
+            ) : (
+              ranking.map((r) => {
+                const mine = r.uid === user.uid;
+                const medal = r.rank === 1 ? '#FBBF24' : r.rank === 2 ? '#D5DCE8' : r.rank === 3 ? '#D9A06B' : null;
+                return (
+                  <div
+                    key={r.uid}
+                    style={{
+                      ...styles.rankRow,
+                      borderColor: mine ? '#CFE0FF' : 'rgba(160,190,255,0.22)',
+                      backgroundColor: mine ? 'rgba(160,190,255,0.22)' : 'rgba(40,62,130,0.4)',
+                    }}
+                  >
+                    <div style={{ ...styles.rankNum, color: medal || '#9DB0D6', borderColor: medal || 'rgba(160,190,255,0.25)' }}>{r.rank}</div>
+                    <div style={{ flex: 1, fontWeight: '700', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {r.userId}{mine && <span style={styles.meBadge}>나</span>}
+                    </div>
+                    <div style={{ fontWeight: '800', color: '#FBBF24' }}>{fmt(r.gold)}</div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {!isAdmin && ranking.length > 0 && !ranking.some((r) => r.uid === user.uid) && (
+            <p style={{ ...styles.subText, marginTop: '4px' }}>내 순위: {RANK_SHOW}위 밖 · 보유 {fmt(gold)}</p>
+          )}
+
+          <button
+            onClick={() => loadRanking(true)}
+            disabled={rankingLoading}
+            style={{ ...styles.logoutBtn, marginTop: '12px', opacity: rankingLoading ? 0.5 : 1 }}
+          >
+            {rankingLoading ? '불러오는 중...' : '새로고침'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -1142,11 +1272,28 @@ const styles = {
   gameTitle: { fontSize: '18px', fontWeight: '800', marginBottom: '8px', color: '#FFFFFF' },
   subText: { fontSize: '12px', color: '#9DB0D6' },
   subtitle: { fontSize: '13px', color: '#9DB0D6', marginBottom: '22px' },
-  coinCircle: {
-    width: '112px', height: '112px', borderRadius: '50%', backgroundColor: '#F5C451',
-    border: '6px solid #E0A82E', boxShadow: 'inset 0 0 0 5px rgba(255,255,255,0.3)',
+  vsRow: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '14px', margin: '18px 0 14px' },
+  handBox: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' },
+  handWho: { fontSize: '12px', color: '#9DB0D6', fontWeight: '700' },
+  handFace: {
+    width: '96px', height: '96px', borderRadius: '8px', boxSizing: 'border-box',
     display: 'flex', alignItems: 'center', justifyContent: 'center',
-    fontSize: '46px', margin: '20px 0', boxSizing: 'border-box',
+    fontSize: '26px', fontWeight: '800', color: '#FFFFFF',
+    background: 'linear-gradient(160deg, rgba(130,160,235,0.4), rgba(25,40,100,0.7))',
+    border: '1px solid rgba(160,190,255,0.35)', boxShadow: 'inset 0 0 0 3px rgba(10,20,50,0.35)',
+  },
+  vsText: { fontSize: '14px', fontWeight: '800', color: '#9DB0D6', marginTop: '18px' },
+  rankRow: {
+    display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', marginBottom: '8px',
+    border: '1px solid', borderRadius: '4px', fontSize: '13px',
+  },
+  rankNum: {
+    width: '28px', height: '28px', borderRadius: '50%', border: '1.5px solid', boxSizing: 'border-box',
+    display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: '800', flexShrink: 0,
+  },
+  meBadge: {
+    marginLeft: '6px', padding: '1px 6px', borderRadius: '3px', fontSize: '10px', fontWeight: '800',
+    backgroundColor: '#CFE0FF', color: '#0B1430',
   },
   buttonGroup: { display: 'flex', gap: '10px', width: '100%', maxWidth: '420px', marginTop: '8px', marginBottom: '16px' },
   choiceBtn: {
