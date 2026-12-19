@@ -695,7 +695,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sidePanel, user]);
 
-  // 📬 알림함: 양도/지급을 받으면 보낸 사람과 항목을 보여줌. 읽음 시각은 서버(mailbox/{uid})에 저장되어 기기끼리 공유됨
+  // 🔔︎ 알림함: 양도/지급을 받으면 보낸 사람과 항목을 보여줌. 읽음 시각은 서버(mailbox/{uid})에 저장되어 기기끼리 공유됨
   const [mailRows, setMailRows] = useState([]);
   const [mailSeen, setMailSeen] = useState(null); // null = 아직 불러오는 중
   const [mailOpen, setMailOpen] = useState(false);
@@ -954,7 +954,7 @@ export default function App() {
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
           </span>
           <button onClick={toggleMail} style={styles.logoutBtn}>
-            📬{mailUnread.length > 0 ? ` ${mailUnread.length}` : ''}
+            🔔︎{mailUnread.length > 0 ? ` ${mailUnread.length}` : ''}
           </button>
           <button onClick={handleLogout} style={styles.logoutBtn}>로그아웃</button>
         </div>
@@ -963,7 +963,7 @@ export default function App() {
       {mailOpen && (
         <div style={{ ...styles.dashboardCard, maxHeight: '480px', overflowY: 'auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-            <b style={{ fontSize: '14px', color: '#FFFFFF' }}>📬 알림함</b>
+            <b style={{ fontSize: '14px', color: '#FFFFFF' }}>🔔︎ 알림함</b>
             <div style={{ display: 'flex', gap: '6px' }}>
               {mailUnread.length > 0 && (
                 <button onClick={markMailRead} style={styles.logoutBtn}>모두 읽음</button>
