@@ -11,10 +11,10 @@
 //   'none'   사용 불가 (소장용이거나 자동으로 쓰이는 아이템)
 // ★ 'self'/'system' 을 바꾸면 firestore.rules 의 selfUsable() / adminUsable() 도 같이 고치세요.
 export const SHOP_ITEMS = [
-  { id: 'item_01', name: '확성기', price: 25, desc: '아이템 설명 적는 곳.', img: 'item1.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리해요' },
+  { id: 'item_01', name: '확성기', price: 25, desc: '아이템 설명 적는 곳.', img: 'item1.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리합니다' },
   { id: 'item_02', name: '사탕', price: 5, desc: '아이템 설명 적는 곳.', img: 'item2.png', icon: '🎁', usage: 'none', useNote: '소장용 (사용 불가)' },
-  { id: 'item_03', name: '구형통신기', price: 30, desc: '아이템 설명 적는 곳.', img: 'item3.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리해요' },
-  { id: 'item_04', name: '전달권', price: 5, desc: '아이템 설명 적는 곳.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템을 양도할 때 자동으로 사용돼요' },
+  { id: 'item_03', name: '구형통신기', price: 30, desc: '아이템 설명 적는 곳.', img: 'item3.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리합니다' },
+  { id: 'item_04', name: '전달권', price: 5, desc: '아이템 설명 적는 곳.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템을 양도할 때 자동으로 사용됩니다' },
 ];
 
 // 아이템 양도에 필요한 '전달권' 아이템의 id. (양도할 때마다 전달권 1개가 사용됩니다)

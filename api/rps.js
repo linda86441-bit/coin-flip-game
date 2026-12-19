@@ -20,7 +20,7 @@ class HttpError extends Error {
 let projectId = '';
 function init() {
   if (getApps().length) return;
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(500, '서버 설정이 아직 끝나지 않았어요. (FIREBASE_SERVICE_ACCOUNT)');
+  if (!process.env.FIREBASE_SERVICE_ACCOUNT) throw new HttpError(500, '서버 설정이 아직 끝나지 않았습니다. (FIREBASE_SERVICE_ACCOUNT)');
   const key = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
   projectId = key.project_id;
   initializeApp({ credential: cert(key) });
@@ -31,7 +31,7 @@ let certCache = { certs: null, exp: 0 };
 async function getCerts() {
   if (certCache.certs && Date.now() < certCache.exp) return certCache.certs;
   const r = await fetch('https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com');
-  if (!r.ok) throw new Error('인증서를 가져오지 못했어요.');
+  if (!r.ok) throw new Error('인증서를 가져오지 못했습니다.');
   const certs = await r.json();
   const m = /max-age=(\d+)/.exec(r.headers.get('cache-control') || '');
   certCache = { certs, exp: Date.now() + (m ? Number(m[1]) : 3600) * 1000 };
@@ -55,38 +55,38 @@ async function verifyIdToken(token) {
 }
 
 module.exports = async (req, res) => {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'POST 요청만 가능해요.' });
+  if (req.method !== 'POST') return res.status(405).json({ error: 'POST 요청만 가능합니다.' });
   try {
     init();
 
     // 1) 로그인한 사람인지 확인
     const m = /^Bearer (.+)$/.exec(req.headers.authorization || '');
-    if (!m) throw new HttpError(401, '로그인이 필요해요.');
+    if (!m) throw new HttpError(401, '로그인이 필요합니다.');
     let uid;
     try { uid = await verifyIdToken(m[1]); }
-    catch (e) { throw new HttpError(401, '로그인 정보가 만료됐어요. 새로고침 후 다시 로그인해 주세요.'); }
+    catch (e) { throw new HttpError(401, '로그인 정보가 만료되었습니다. 새로고침 후 다시 로그인해 주십시오.'); }
 
     // 2) 입력 검사
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const bet = body.bet;
     const choice = body.choice;
-    if (!Number.isSafeInteger(bet) || bet < 1 || bet > 1e9) throw new HttpError(400, '베팅할 개수가 올바르지 않아요.');
-    if (!HANDS.includes(choice)) throw new HttpError(400, '가위/바위/보 선택이 올바르지 않아요.');
+    if (!Number.isSafeInteger(bet) || bet < 1 || bet > 1e9) throw new HttpError(400, '베팅할 개수가 올바르지 않습니다.');
+    if (!HANDS.includes(choice)) throw new HttpError(400, '가위/바위/보 선택이 올바르지 않습니다.');
 
     // 3) 트랜잭션: 최신 값을 읽고 → 결과를 정하고 → 칭찬 스티커/횟수/내역을 한 번에 저장
     const db = getFirestore();
     const ref = db.doc(`users/${uid}`);
     const out = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      if (!snap.exists) throw new HttpError(404, '계정 정보를 찾을 수 없어요.');
+      if (!snap.exists) throw new HttpError(404, '계정 정보를 찾을 수 없습니다.');
       const d = snap.data();
       const isAdmin = d.isAdmin === true;
       const t = today();
       const games = d.lastPlayDate === t ? (d.remainingGames ?? DAILY_GAMES) : DAILY_GAMES;
       const stickers = d.gold ?? 0; // 저장 필드 이름은 gold 그대로 (화면에서만 '칭찬 스티커'로 표시)
 
-      if (games <= 0) throw new HttpError(400, '오늘 남은 게임 횟수가 없어요.');
-      if (!isAdmin && bet > stickers) throw new HttpError(400, '칭찬 스티커가 부족해요.');
+      if (games <= 0) throw new HttpError(400, '오늘 남은 게임 횟수가 없습니다.');
+      if (!isAdmin && bet > stickers) throw new HttpError(400, '칭찬 스티커가 부족합니다.');
 
       const cpu = HANDS[crypto.randomInt(3)];
       const outcome = choice === cpu ? 'draw' : (BEATS[choice] === cpu ? 'win' : 'lose');
@@ -115,6 +115,6 @@ module.exports = async (req, res) => {
   } catch (e) {
     if (e instanceof HttpError) return res.status(e.status).json({ error: e.message });
     console.error('rps error:', e);
-    return res.status(500).json({ error: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요.' });
+    return res.status(500).json({ error: '서버 오류가 발생했습니다. 잠시 후 다시 시도해 주십시오.' });
   }
 };

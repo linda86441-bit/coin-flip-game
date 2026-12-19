@@ -32,10 +32,10 @@ const toInv = (v) => Array.isArray(v)
 // 오류 안내 문구 (Firebase 사용량 초과 등)
 const errMsg = (e) => {
   const code = e && e.code;
-  if (code === 'resource-exhausted') return '접속자가 많아 지금은 처리할 수 없어요. 잠시 후 다시 시도해 주세요.';
-  if (code === 'permission-denied') return '권한 오류가 발생했어요. 새 버전이 배포된 직후라면 Ctrl+Shift+R(모바일은 페이지 새로고침) 후 다시 시도해 주세요.';
-  if (code === 'unavailable') return '네트워크 연결이 불안정해요. 잠시 후 다시 시도해 주세요.';
-  return (e && e.message) || '알 수 없는 오류가 발생했어요.';
+  if (code === 'resource-exhausted') return '접속자가 많아 지금은 처리할 수 없습니다. 잠시 후 다시 시도해 주십시오.';
+  if (code === 'permission-denied') return '권한 오류가 발생했습니다. 새 버전이 배포된 직후라면 Ctrl+Shift+R(모바일은 페이지 새로고침) 후 다시 시도해 주십시오.';
+  if (code === 'unavailable') return '네트워크 연결이 불안정합니다. 잠시 후 다시 시도해 주십시오.';
+  return (e && e.message) || '알 수 없는 오류가 발생했습니다.';
 };
 
 // 칭찬 스티커 표시: 00개
@@ -236,7 +236,7 @@ export default function App() {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     if (!inputId || !inputPw) {
-      alert('아이디와 비밀번호를 모두 입력해주세요.');
+      alert('아이디와 비밀번호를 모두 입력해 주십시오.');
       return;
     }
 
@@ -265,7 +265,7 @@ export default function App() {
     }
     const bet = Math.floor(Number(betAmount));
     if (!bet || bet <= 0 || (!isAdmin && bet > gold)) {
-      alert('베팅할 칭찬 스티커 수를 다시 확인해 주세요.');
+      alert('베팅할 칭찬 스티커 수를 다시 확인해 주십시오.');
       return;
     }
 
@@ -282,7 +282,7 @@ export default function App() {
         body: JSON.stringify({ bet, choice: selectedChoice })
       }).then(async (resp) => {
         const body = await resp.json().catch(() => ({}));
-        if (!resp.ok) throw new Error(body.error || '서버와 연결하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        if (!resp.ok) throw new Error(body.error || '서버와 연결하지 못했습니다. 잠시 후 다시 시도해 주십시오.');
         return body;
       });
       // 손 흔드는 연출(0.8초)과 서버 응답을 함께 기다림
@@ -301,7 +301,7 @@ export default function App() {
       setLastPlayDate(getTodayString());
     } catch (error) {
       console.error('가위바위보 실패:', error);
-      alert(`게임을 진행하지 못했어요. 칭찬 스티커와 횟수는 그대로예요.\n${errMsg(error)}`);
+      alert(`게임을 진행하지 못했습니다. 칭찬 스티커와 횟수는 그대로입니다.\n${errMsg(error)}`);
     }
     setIsFlipping(false);
   };
@@ -347,7 +347,7 @@ export default function App() {
       alert(`[${item.name}] ${qty}개를 성공적으로 구매하셨습니다!`);
     } catch (error) {
       console.error('구매 저장 실패:', error);
-      alert(`구매에 실패했어요. 칭찬 스티커는 차감되지 않았어요.\n${errMsg(error)}`);
+      alert(`구매에 실패했습니다. 칭찬 스티커는 차감되지 않았습니다.\n${errMsg(error)}`);
     }
   };
 
@@ -357,7 +357,7 @@ export default function App() {
     const cleanTargetId = targetUserId.trim();
 
     if (!cleanTargetId) {
-      alert('상대방 아이디를 입력해주세요.');
+      alert('상대방 아이디를 입력해 주십시오.');
       return;
     }
 
@@ -368,7 +368,7 @@ export default function App() {
     }
 
     if (transferAmount <= 0 || (!isAdmin && transferAmount > gold)) {
-      alert('양도할 칭찬 스티커 수를 다시 확인해주세요.');
+      alert('양도할 칭찬 스티커 수를 다시 확인해 주십시오.');
       return;
     }
 
@@ -431,28 +431,28 @@ export default function App() {
     const cleanTargetId = targetItemUserId.trim();
 
     if (!cleanTargetId) {
-      alert('상대방 아이디를 입력해주세요.');
+      alert('상대방 아이디를 입력해 주십시오.');
       return;
     }
 
     if (!selectedItemToTransfer) {
-      alert('양도할 아이템을 선택해주세요.');
+      alert('양도할 아이템을 선택해 주십시오.');
       return;
     }
 
     const qty = Math.floor(Number(transferItemQty));
     if (!qty || qty < 1 || qty > 99) {
-      alert('양도할 개수를 1~99 사이로 입력해주세요.');
+      alert('양도할 개수를 1~99 사이로 입력해 주십시오.');
       return;
     }
     if (ticketCount < 1) {
-      alert(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요해요. 상점에서 구매해 주세요.`);
+      alert(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
       return;
     }
     if (qty > maxSendable(selectedItemToTransfer)) {
       alert(selectedItemToTransfer === TICKET_ID
-        ? `${itemLabel(TICKET_ID)}을(를) 보낼 때는 수수료로 쓸 ${itemLabel(TICKET_ID)} 1개가 남아 있어야 해요.`
-        : '보유한 개수보다 많이 보낼 수 없어요.');
+        ? `${itemLabel(TICKET_ID)}을(를) 보낼 때는 수수료로 쓸 ${itemLabel(TICKET_ID)} 1개가 남아 있어야 합니다.`
+        : '보유한 개수보다 많이 보낼 수 없습니다.');
       return;
     }
 
@@ -526,7 +526,7 @@ export default function App() {
   // 아이템 사용: 개수 1 차감 + 사용 기록 저장 (되돌릴 수 없음)
   const handleUseItem = async (itemName) => {
     if ((inventory[itemName] || 0) < 1) return;
-    if (!window.confirm(`[${itemLabel(itemName)}] 1개를 사용할까요?\n사용하면 되돌릴 수 없어요.`)) return;
+    if (!window.confirm(`[${itemLabel(itemName)}] 1개를 사용하시겠습니까?\n사용하면 되돌릴 수 없습니다.`)) return;
 
     try {
       const myDocRef = doc(db, 'users', user.uid);
@@ -553,7 +553,7 @@ export default function App() {
         invAfter = newInv;
       });
       if (invAfter !== null) setInventory(invAfter);
-      alert(`[${itemLabel(itemName)}]을(를) 사용했어요.`);
+      alert(`[${itemLabel(itemName)}]을(를) 사용했습니다.`);
     } catch (error) {
       console.error('아이템 사용 실패:', error);
       alert(`아이템 사용 실패: ${errMsg(error)}`);
@@ -569,7 +569,7 @@ export default function App() {
   // [시스템 전용] 유저의 보유 아이템 조회
   const handleAdminLookup = async () => {
     const id = adminUseTarget.trim();
-    if (!id) { alert('유저 아이디를 입력해주세요.'); return; }
+    if (!id) { alert('유저 아이디를 입력해 주십시오.'); return; }
     try {
       const d = await findUserByLoginId(id);
       if (!d) { setAdminUseInfo('존재하지 않는 아이디입니다.'); return; }
@@ -585,13 +585,13 @@ export default function App() {
     e.preventDefault();
     if (!isAdmin) return;
     const id = adminUseTarget.trim();
-    if (!id) { alert('유저 아이디를 입력해주세요.'); return; }
-    if (!adminUseItem) { alert('사용 처리할 아이템을 선택해주세요.'); return; }
+    if (!id) { alert('유저 아이디를 입력해 주십시오.'); return; }
+    if (!adminUseItem) { alert('사용 처리할 아이템을 선택해 주십시오.'); return; }
     const qty = Math.floor(Number(adminUseQty));
-    if (!qty || qty < 1 || qty > 99) { alert('개수를 1~99 사이로 입력해주세요.'); return; }
+    if (!qty || qty < 1 || qty > 99) { alert('개수를 1~99 사이로 입력해 주십시오.'); return; }
     const adminLoginId = user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
-    if (id === adminLoginId) { alert('본인 계정의 아이템은 처리할 수 없어요.'); return; }
-    if (!window.confirm(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리할까요?\n되돌릴 수 없어요.`)) return;
+    if (id === adminLoginId) { alert('본인 계정의 아이템은 처리할 수 없습니다.'); return; }
+    if (!window.confirm(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리하시겠습니까?\n되돌릴 수 없습니다.`)) return;
 
     try {
       const targetDoc = await findUserByLoginId(id);
@@ -602,7 +602,7 @@ export default function App() {
         if (!snap.exists()) throw new Error('상대 계정 정보를 찾을 수 없습니다.');
         const inv = toInv(snap.data().inventory);
         const have = inv[adminUseItem] || 0;
-        if (have < qty) throw new Error(`상대가 보유한 개수(${have}개)보다 많이 처리할 수 없어요.`);
+        if (have < qty) throw new Error(`상대가 보유한 개수(${have}개)보다 많이 처리할 수 없습니다.`);
 
         const logRef = doc(collection(db, 'transfers'));
         transaction.update(targetRef, { inventory: { ...inv, [adminUseItem]: have - qty }, lastLogId: logRef.id });
@@ -618,7 +618,7 @@ export default function App() {
           createdAt: serverTimestamp()
         });
       });
-      alert(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리했어요.`);
+      alert(`${id}님의 [${itemLabel(adminUseItem)}] ${qty}개를 사용 처리했습니다.`);
       setAdminUseInfo('');
       setAdminUseQty(1);
     } catch (error) {
@@ -787,10 +787,10 @@ export default function App() {
         <style>{globalCss}</style>
         <div style={{ ...styles.gameCard, maxWidth: '380px' }}>
           <div style={{ fontSize: '32px', marginBottom: '8px' }}>⚠️</div>
-          <h1 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>데이터를 불러오지 못했어요</h1>
+          <h1 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>데이터를 불러오지 못했습니다</h1>
           <p style={{ ...styles.subtitle, lineHeight: 1.6, textAlign: 'center' }}>
-            접속자가 많거나 일시적인 문제일 수 있어요.<br />
-            내 칭찬 스티커와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주세요.
+            접속자가 많거나 일시적인 문제일 수 있습니다.<br />
+            내 칭찬 스티커와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주십시오.
           </p>
           <button onClick={() => window.location.reload()} style={styles.actionBtn}>다시 시도</button>
           <button onClick={handleLogout} style={{ ...styles.logoutBtn, marginTop: '12px' }}>로그아웃</button>
@@ -807,7 +807,7 @@ export default function App() {
         <div style={{ ...styles.gameCard, maxWidth: '380px' }}>
           <div style={{ fontSize: '32px', marginBottom: '8px' }}>🛒</div>
           <h1 style={{ fontSize: '24px', fontWeight: 'bold', marginBottom: '4px' }}>Fix-d-Store 로그인</h1>
-          <p style={styles.subtitle}>발급받은 아이디로 로그인하세요</p>
+          <p style={styles.subtitle}>발급받은 아이디로 로그인하십시오</p>
 
           <form onSubmit={handleLoginSubmit} style={{ width: '100%' }}>
             <div style={{ marginBottom: '14px', textAlign: 'left' }}>
@@ -912,8 +912,8 @@ export default function App() {
             ) : historyError ? (
               <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
                 {historyError === 'index'
-                  ? '내역을 보려면 관리자의 초기 설정(색인 만들기)이 필요해요.'
-                  : '내역을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'}
+                  ? '내역을 보려면 관리자의 초기 설정(색인 만들기)이 필요합니다.'
+                  : '내역을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.'}
               </p>
             ) : history.length === 0 ? (
               <p style={{ ...styles.subText, textAlign: 'center' }}>내역이 없습니다.</p>
@@ -1049,7 +1049,7 @@ export default function App() {
             </div>
           </div>
 
-          <p style={styles.subText}>선택하세요</p>
+          <p style={styles.subText}>선택하십시오</p>
           <div style={styles.buttonGroup}>
             {HAND_ORDER.map((h) => (
               <button
@@ -1105,7 +1105,7 @@ export default function App() {
       {activeTab === 'shop' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
-          <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매하세요</p>
+          <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매할 수 있습니다</p>
 
           <div style={styles.shopGrid}>
             {shopItems.map((item) => {
@@ -1231,7 +1231,7 @@ export default function App() {
           {transferType === 'adminuse' && isAdmin && (
             <form onSubmit={handleAdminUse} style={{ width: '100%' }}>
               <p style={{ ...styles.subText, margin: '0 0 14px', textAlign: 'left', lineHeight: 1.5 }}>
-                유저가 가진 {SYSTEM_ITEMS.map((i) => i.name).join('·')}을(를) 사용 처리해요. 처리하면 유저의 개수가 줄고 내역에 남아요.
+                유저가 가진 {SYSTEM_ITEMS.map((i) => i.name).join('·')}을(를) 사용 처리합니다. 처리하면 유저의 개수가 줄고 내역에 남습니다.
               </p>
 
               <div style={{ marginBottom: '14px', textAlign: 'left' }}>
@@ -1290,7 +1290,7 @@ export default function App() {
               </div>
 
               <p style={{ ...styles.subText, margin: '0 0 14px', textAlign: 'left', lineHeight: 1.5 }}>
-                아이템을 양도하려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요해요 (양도할 때마다 1개 사용) · 보유 {ticketCount}개
+                아이템을 양도하려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (양도할 때마다 1개 사용) · 보유 {ticketCount}개
               </p>
 
               <div style={{ marginBottom: '20px', textAlign: 'left' }}>
@@ -1301,7 +1301,7 @@ export default function App() {
                     onChange={(e) => { setSelectedItemToTransfer(e.target.value); setTransferItemQty(1); }}
                     style={styles.input}
                   >
-                    <option value="">-- 아이템을 선택하세요 --</option>
+                    <option value="">-- 아이템을 선택하십시오 --</option>
                     {sendableItems.map((itemName) => (
                       <option key={itemName} value={itemName}>
                         {itemLabel(itemName)} (×{inventory[itemName]})
@@ -1311,7 +1311,7 @@ export default function App() {
                 ) : (
                   <p style={{ fontSize: '12px', color: '#EF4444', textAlign: 'center', margin: '8px 0' }}>
                     {ticketCount < 1
-                      ? `${itemLabel(TICKET_ID)}이(가) 없어요. 상점에서 구매하면 아이템을 양도할 수 있어요.`
+                      ? `${itemLabel(TICKET_ID)}이(가) 없습니다. 상점에서 구매하면 아이템을 양도할 수 있습니다.`
                       : '보낼 수 있는 아이템이 없습니다.'}
                   </p>
                 )}
@@ -1373,7 +1373,7 @@ export default function App() {
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>
-            {RANK_VIEW}명씩 보여줘요 · 같은 개수는 공동 순위예요{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
+            {RANK_VIEW}명씩 보여드립니다 · 같은 개수는 공동 순위입니다{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
           </p>
 
           <div style={{ width: '100%' }}>
@@ -1381,7 +1381,7 @@ export default function App() {
               <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
             ) : rankingError ? (
               <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
-                순위를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.
+                순위를 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.
               </p>
             ) : rankList.length === 0 ? (
               <p style={{ ...styles.subText, textAlign: 'center' }}>아직 순위가 없습니다.</p>
