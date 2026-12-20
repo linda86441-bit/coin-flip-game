@@ -78,6 +78,8 @@ const historyView = (h, myUid) => {
         value: `-${itemLabel(h.item)} ×${qty}`,
         color: '#9DB0D6',
       };
+    case 'letter':
+      return { label: `📮 ${h.toId}에게 편지 (${h.anon ? '익명' : '본인 이름'})`, value: `-${itemLabel(TICKET_ID)} ×1`, color: '#FF4D6D' };
     case 'grant':
       return { label: sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급', value: `+${stk}`, color: '#FBBF24' };
     case 'item':
@@ -697,6 +699,7 @@ export default function App() {
 
   // 🔔︎ 알림함: 양도/지급을 받으면 보낸 사람과 항목을 보여줌. 읽음 시각은 서버(mailbox/{uid})에 저장되어 기기끼리 공유됨
   const [mailRows, setMailRows] = useState([]);
+  const [mailLetters, setMailLetters] = useState([]);
   const [mailSeen, setMailSeen] = useState(null); // null = 아직 불러오는 중
   const [mailOpen, setMailOpen] = useState(false);
   const MAIL_VIEW = 5; // 한 페이지에 보여주는 알림 수
@@ -710,7 +713,7 @@ export default function App() {
   const [mailMoreLoading, setMailMoreLoading] = useState(false);
 
   useEffect(() => {
-    if (!user) { setMailRows([]); setMailSeen(null); setMailOpen(false); setMailExtra([]); setMailPage(1); return undefined; }
+    if (!user) { setMailRows([]); setMailLetters([]); setMailSeen(null); setMailOpen(false); setMailExtra([]); setMailPage(1); return undefined; }
     const unsubSeen = onSnapshot(doc(db, 'mailbox', user.uid), async (snap) => {
       if (snap.exists()) {
         setMailSeen(snap.data().seenAt || 0);
@@ -736,11 +739,23 @@ export default function App() {
             && h.createdAt && h.createdAt.toMillis)
       );
     }, (err) => { console.error('알림 확인 실패:', err); });
-    return () => { unsubSeen(); unsubRows(); };
+    // 받은 편지도 알림에 표시 (최근 10통)
+    const unsubLetters = onSnapshot(query(
+      collection(db, 'letters'),
+      where('toUid', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(10)
+    ), (snap) => {
+      setMailLetters(snap.docs
+        .map((d) => ({ id: `letter_${d.id}`, type: 'letter', fromId: d.data().fromName, body: d.data().body, createdAt: d.data().createdAt, toUid: user.uid }))
+        .filter((h) => h.createdAt && h.createdAt.toMillis));
+    }, (err) => { console.error('편지 알림 확인 실패:', err); });
+    return () => { unsubSeen(); unsubRows(); unsubLetters(); };
   }, [user]);
 
   const mailIsMine = (h) => h.toUid === user.uid && ['gold', 'grant', 'item'].includes(h.type) && h.createdAt && h.createdAt.toMillis;
-  const mailAll = [...mailRows, ...mailExtra.filter((x) => !mailRows.some((r) => r.id === x.id))];
+  const mailBase = [...mailRows, ...mailLetters].sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+  const mailAll = [...mailBase, ...mailExtra.filter((x) => !mailBase.some((r) => r.id === x.id))];
   // 🛠 시스템 점검 모드: 켜져 있으면 관리자만 이용 가능
   const [maintenance, setMaintenance] = useState(false);
   const [showAdminLogin, setShowAdminLogin] = useState(false);
@@ -764,7 +779,7 @@ export default function App() {
     }
   };
 
-  const mailUnread = mailSeen === null ? [] : mailRows.filter((h) => h.createdAt.toMillis() > mailSeen);
+  const mailUnread = mailSeen === null ? [] : mailBase.filter((h) => h.createdAt.toMillis() > mailSeen);
   const mailTotalPages = Math.max(1, Math.ceil(mailAll.length / MAIL_VIEW));
   const mailPageNow = Math.min(mailPage, mailTotalPages);
   const mailShown = mailAll.slice((mailPageNow - 1) * MAIL_VIEW, mailPageNow * MAIL_VIEW);
@@ -811,12 +826,187 @@ export default function App() {
 
   const markMailRead = async () => {
     let latest = mailSeen || 0;
-    mailRows.forEach((h) => { const t = h.createdAt.toMillis(); if (t > latest) latest = t; });
+    mailBase.forEach((h) => { const t = h.createdAt.toMillis(); if (t > latest) latest = t; });
     try { await setDoc(doc(db, 'mailbox', user.uid), { seenAt: latest }); } catch (e) { console.error(e); }
   };
 
   const toggleMail = () => {
     if (mailOpen) { setMailOpen(false); } else { setMailOpen(true); }
+  };
+
+  // 📮 우체국 (편지 전달): 편지를 보낼 때 전달권 1개가 자동으로 사용됨
+  const LETTER_MAX = 300;
+  const LETTER_VIEW = 5;
+  const LETTER_GROUP = 10;
+  const LETTER_FETCH = 50;
+  const [postView, setPostView] = useState('write'); // 'write' | 'inbox'
+  const [letterTo, setLetterTo] = useState('');
+  const [letterBody, setLetterBody] = useState('');
+  const [letterAnon, setLetterAnon] = useState(true);
+  const [letterSending, setLetterSending] = useState(false);
+  const [letters, setLetters] = useState([]);
+  const [letterLoading, setLetterLoading] = useState(false);
+  const [letterMoreLoading, setLetterMoreLoading] = useState(false);
+  const [letterError, setLetterError] = useState('');
+  const [letterCursor, setLetterCursor] = useState(null);
+  const [letterHasMore, setLetterHasMore] = useState(false);
+  const [letterPage, setLetterPage] = useState(1);
+
+  // [관리자 전용] 모든 편지 기록 (보낸 사람 포함)
+  const [allLetters, setAllLetters] = useState([]);
+  const [allLoading, setAllLoading] = useState(false);
+  const [allMoreLoading, setAllMoreLoading] = useState(false);
+  const [allError, setAllError] = useState('');
+  const [allCursor, setAllCursor] = useState(null);
+  const [allHasMore, setAllHasMore] = useState(false);
+  const [allPage, setAllPage] = useState(1);
+
+  const loadAllLetters = async (more = false) => {
+    if (!user || !isAdmin) return 0;
+    if (more) setAllMoreLoading(true);
+    else { setAllLoading(true); setAllPage(1); }
+    setAllError('');
+    let fetched = 0;
+    try {
+      const constraints = [where('type', '==', 'letter'), orderBy('createdAt', 'desc')];
+      if (more && allCursor) constraints.push(startAfter(allCursor));
+      constraints.push(limit(LETTER_FETCH));
+      const snap = await getDocs(query(collection(db, 'transfers'), ...constraints));
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      fetched = rows.length;
+      setAllLetters((prev) => (more ? [...prev, ...rows] : rows));
+      setAllCursor(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : allCursor);
+      setAllHasMore(snap.docs.length === LETTER_FETCH);
+    } catch (e) {
+      console.error('전체 편지 기록 불러오기 실패:', e);
+      setAllError(e && e.code === 'failed-precondition' ? 'index' : 'error');
+    }
+    setAllLoading(false);
+    setAllMoreLoading(false);
+    return fetched;
+  };
+
+  const allTotalPages = Math.max(1, Math.ceil(allLetters.length / LETTER_VIEW));
+  const allPageNow = Math.min(allPage, allTotalPages);
+  const allShown = allLetters.slice((allPageNow - 1) * LETTER_VIEW, allPageNow * LETTER_VIEW);
+  const allPagerStart = Math.floor((allPageNow - 1) / LETTER_GROUP) * LETTER_GROUP + 1;
+  const allPagerNumbers = Array.from({ length: LETTER_GROUP }, (_, i) => allPagerStart + i).filter((n) => n <= allTotalPages);
+  const allCanNext = allPageNow < allTotalPages || allHasMore;
+  const goAllPrev = () => setAllPage((p) => Math.max(1, p - 1));
+  const goAllNext = async () => {
+    if (allPageNow < allTotalPages) setAllPage(allPageNow + 1);
+    else if (allHasMore) {
+      const added = await loadAllLetters(true);
+      if (added > 0) setAllPage(allPageNow + 1);
+    }
+  };
+
+  const loadLetters = async (more = false) => {
+    if (!user) return 0;
+    if (more) setLetterMoreLoading(true);
+    else { setLetterLoading(true); setLetterPage(1); }
+    setLetterError('');
+    let fetched = 0;
+    try {
+      const constraints = [where('toUid', '==', user.uid), orderBy('createdAt', 'desc')];
+      if (more && letterCursor) constraints.push(startAfter(letterCursor));
+      constraints.push(limit(LETTER_FETCH));
+      const snap = await getDocs(query(collection(db, 'letters'), ...constraints));
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      fetched = rows.length;
+      setLetters((prev) => (more ? [...prev, ...rows] : rows));
+      setLetterCursor(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : letterCursor);
+      setLetterHasMore(snap.docs.length === LETTER_FETCH);
+    } catch (e) {
+      console.error('편지 불러오기 실패:', e);
+      setLetterError(e && e.code === 'failed-precondition' ? 'index' : 'error');
+    }
+    setLetterLoading(false);
+    setLetterMoreLoading(false);
+    return fetched;
+  };
+
+  const letterTotalPages = Math.max(1, Math.ceil(letters.length / LETTER_VIEW));
+  const letterPageNow = Math.min(letterPage, letterTotalPages);
+  const letterShown = letters.slice((letterPageNow - 1) * LETTER_VIEW, letterPageNow * LETTER_VIEW);
+  const letterPagerStart = Math.floor((letterPageNow - 1) / LETTER_GROUP) * LETTER_GROUP + 1;
+  const letterPagerNumbers = Array.from({ length: LETTER_GROUP }, (_, i) => letterPagerStart + i).filter((n) => n <= letterTotalPages);
+  const letterCanNext = letterPageNow < letterTotalPages || letterHasMore;
+  const goLetterPrev = () => setLetterPage((p) => Math.max(1, p - 1));
+  const goLetterNext = async () => {
+    if (letterPageNow < letterTotalPages) setLetterPage(letterPageNow + 1);
+    else if (letterHasMore) {
+      const added = await loadLetters(true);
+      if (added > 0) setLetterPage(letterPageNow + 1);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'post' && postView === 'inbox') loadLetters(false);
+    if (activeTab === 'post' && postView === 'all') loadAllLetters(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, postView, user]);
+
+  const handleSendLetter = async () => {
+    if (letterSending) return;
+    const toId = letterTo.trim();
+    const body = letterBody.trim();
+    const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
+    const myTickets = (inventory && inventory[TICKET_ID]) || 0;
+    if (!toId) { alert('받는 사람 아이디를 입력해 주십시오.'); return; }
+    if (toId === myId) { alert('본인에게는 편지를 보낼 수 없습니다.'); return; }
+    if (!body) { alert('편지 내용을 입력해 주십시오.'); return; }
+    if (body.length > LETTER_MAX) { alert(`편지는 ${LETTER_MAX}자까지 쓸 수 있습니다.`); return; }
+    if (myTickets < 1) {
+      alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
+      return;
+    }
+    if (!window.confirm(`[${toId}] 님에게 ${letterAnon ? '익명' : '본인 이름'}으로 편지를 보냅니다.\n${itemLabel(TICKET_ID)} 1개가 사용되며 되돌릴 수 없습니다. 보내시겠습니까?`)) return;
+
+    setLetterSending(true);
+    try {
+      const targetDoc = await findUserByLoginId(toId);
+      if (!targetDoc) { alert('존재하지 않는 상대방 아이디입니다.'); setLetterSending(false); return; }
+      const myDocRef = doc(db, 'users', user.uid);
+      let invAfter = null;
+      await runTransaction(db, async (transaction) => {
+        const mySnap = await transaction.get(myDocRef);
+        if (!mySnap.exists()) throw new Error('내 계정 정보를 찾을 수 없습니다.');
+        const myInv = toInv(mySnap.data().inventory);
+        if ((myInv[TICKET_ID] || 0) < 1) throw new Error(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다.`);
+        const newInv = { ...myInv, [TICKET_ID]: myInv[TICKET_ID] - 1 };
+        const logRef = doc(collection(db, 'transfers'));
+        transaction.update(myDocRef, { inventory: newInv, lastLogId: logRef.id });
+        // 보낸 사람 기록 (받는 사람은 읽을 수 없음)
+        transaction.set(logRef, {
+          type: 'letter',
+          uids: [user.uid],
+          fromUid: user.uid,
+          fromId: myId,
+          toId,
+          anon: letterAnon,
+          body,
+          createdAt: serverTimestamp()
+        });
+        // 받는 사람이 읽는 편지 (보낸 사람 정보는 이름 또는 '익명'만 담김)
+        transaction.set(doc(db, 'letters', logRef.id), {
+          toUid: targetDoc.id,
+          fromName: letterAnon ? '익명' : myId,
+          body,
+          logId: logRef.id,
+          createdAt: serverTimestamp()
+        });
+        invAfter = newInv;
+      });
+      if (invAfter !== null) setInventory(invAfter);
+      alert(`[${toId}] 님에게 편지를 보냈습니다. (${itemLabel(TICKET_ID)} 1개 사용)`);
+      setLetterBody('');
+      setLetterTo('');
+    } catch (error) {
+      console.error('편지 보내기 실패:', error);
+      alert(`편지 보내기 실패: ${errMsg(error)}`);
+    }
+    setLetterSending(false);
   };
 
   // 칭찬 스티커 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
@@ -1031,11 +1221,15 @@ export default function App() {
                 return (
                   <div key={h.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px', borderLeft: unread ? '3px solid #CFE0FF' : '3px solid transparent' }}>
                     <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '4px' }}>
-                      {h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
+                      {h.type === 'letter' ? (h.fromId === '익명' ? '💌 익명의 편지' : `💌 ${h.fromId} 님의 편지`) : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
                     </div>
-                    <b style={{ color: '#CFE0FF' }}>
-                      {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
-                    </b>
+                    {h.type === 'letter' ? (
+                      <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{h.body}</div>
+                    ) : (
+                      <b style={{ color: '#CFE0FF' }}>
+                        {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
+                      </b>
+                    )}
                   </div>
                 );
               })}
@@ -1203,6 +1397,16 @@ export default function App() {
           }}
         >
           💸 양도
+        </button>
+        <button
+          onClick={() => setActiveTab('post')}
+          style={{
+            ...styles.tabBtn,
+            backgroundColor: activeTab === 'post' ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+            color: activeTab === 'post' ? '#CFE0FF' : '#9DB0D6',
+          }}
+        >
+          📮 우체국
         </button>
         <button
           onClick={() => setActiveTab('ranking')}
@@ -1572,6 +1776,185 @@ export default function App() {
       )}
 
       {/* TAB 4: 칭찬 스티커 순위 */}
+      {activeTab === 'post' && (
+        <div className="main" style={styles.gameCard}>
+          <div style={styles.gameTitle}>[ 우체국 ]</div>
+          <div style={{ display: 'flex', gap: '6px', width: '100%', marginBottom: '16px' }}>
+            {[['write', '✏️ 편지 쓰기'], ['inbox', '📥 받은 편지'], ...(isAdmin ? [['all', '🛠 전체 기록']] : [])].map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setPostView(k)}
+                style={{
+                  ...styles.subTabBtn,
+                  backgroundColor: postView === k ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                  color: postView === k ? '#CFE0FF' : '#9DB0D6',
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {postView === 'write' && (
+            <div style={{ width: '100%' }}>
+              <p style={{ ...styles.subText, marginTop: 0, lineHeight: 1.6 }}>
+                편지를 보내려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (보낼 때 자동 사용) · 보유 {ticketCount}개
+              </p>
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>받는 사람 아이디</label>
+              <input type="text" value={letterTo} onChange={(e) => setLetterTo(e.target.value)} placeholder="상대방 아이디" style={styles.input} />
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>보내는 사람 표시</label>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {[[true, '🕶 익명'], [false, '🙂 본인 이름']].map(([v, label]) => (
+                  <button
+                    key={String(v)}
+                    onClick={() => setLetterAnon(v)}
+                    style={{
+                      ...styles.subTabBtn,
+                      backgroundColor: letterAnon === v ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                      color: letterAnon === v ? '#CFE0FF' : '#9DB0D6',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>
+                편지 내용 ({letterBody.length}/{LETTER_MAX})
+              </label>
+              <textarea
+                value={letterBody}
+                onChange={(e) => setLetterBody(e.target.value.slice(0, LETTER_MAX))}
+                placeholder="전하고 싶은 말을 적어 주십시오"
+                rows={6}
+                style={{ ...styles.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+              />
+              <button
+                onClick={handleSendLetter}
+                disabled={letterSending || ticketCount < 1}
+                style={{ ...styles.actionBtn, marginTop: '14px', opacity: letterSending || ticketCount < 1 ? 0.5 : 1 }}
+              >
+                {letterSending ? '보내는 중...' : `📮 편지 보내기 (${itemLabel(TICKET_ID)} 1개 사용)`}
+              </button>
+              {ticketCount < 1 && (
+                <p style={{ ...styles.subText, color: '#FF4D6D', marginTop: '8px' }}>
+                  {itemLabel(TICKET_ID)}이(가) 없습니다. 상점에서 구매해 주십시오.
+                </p>
+              )}
+            </div>
+          )}
+
+          {postView === 'all' && isAdmin && (
+            <div style={{ width: '100%' }}>
+              <p style={{ ...styles.subText, marginTop: 0, lineHeight: 1.6 }}>
+                모든 편지의 보낸 사람·받는 사람·내용을 볼 수 있습니다 (익명 편지도 보낸 사람이 표시됩니다).
+              </p>
+              {allLoading && allLetters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
+              ) : allError ? (
+                <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
+                  {allError === 'index'
+                    ? '전체 기록을 보려면 색인(transfers: type, createdAt)이 필요합니다. 브라우저 콘솔(F12)의 오류 링크로 만들 수 있습니다.'
+                    : '기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.'}
+                </p>
+              ) : allLetters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>편지 기록이 없습니다.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {allShown.map((l) => {
+                    const when = l.createdAt && l.createdAt.toDate
+                      ? l.createdAt.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return (
+                      <div key={l.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px' }}>
+                        <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '6px', lineHeight: 1.5 }}>
+                          📮 <b style={{ color: '#CFE0FF' }}>{l.fromId}</b> → <b style={{ color: '#CFE0FF' }}>{l.toId}</b>
+                          {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
+                        </div>
+                        <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{l.body}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {!allLoading && !allError && allLetters.length > 0 && (allTotalPages > 1 || allHasMore) && (
+                <div style={{ ...styles.pager, width: '100%', marginTop: '10px' }}>
+                  <button onClick={goAllPrev} disabled={allPageNow <= 1 || allMoreLoading} aria-label="이전 페이지"
+                    style={{ ...styles.pagerArrow, opacity: allPageNow <= 1 ? 0.3 : 1 }}>‹</button>
+                  <div style={styles.pagerNums}>
+                    {allPagerNumbers.map((n) => (
+                      <button key={n} onClick={() => setAllPage(n)}
+                        style={{ ...styles.pagerNum, ...(n === allPageNow ? styles.pagerNumOn : null) }}>{n}</button>
+                    ))}
+                  </div>
+                  <button onClick={goAllNext} disabled={!allCanNext || allMoreLoading} aria-label="다음 페이지"
+                    style={{ ...styles.pagerArrow, opacity: !allCanNext || allMoreLoading ? 0.3 : 1 }}>›</button>
+                </div>
+              )}
+              <button
+                onClick={() => loadAllLetters(false)}
+                disabled={allLoading}
+                style={{ ...styles.logoutBtn, marginTop: '12px', opacity: allLoading ? 0.5 : 1 }}
+              >
+                새로고침
+              </button>
+            </div>
+          )}
+
+          {postView === 'inbox' && (
+            <div style={{ width: '100%' }}>
+              {letterLoading && letters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
+              ) : letterError ? (
+                <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
+                  {letterError === 'index'
+                    ? '편지를 보려면 관리자의 초기 설정(색인 만들기)이 필요합니다.'
+                    : '편지를 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.'}
+                </p>
+              ) : letters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>받은 편지가 없습니다.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {letterShown.map((l) => {
+                    const when = l.createdAt && l.createdAt.toDate
+                      ? l.createdAt.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return (
+                      <div key={l.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px' }}>
+                        <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '6px' }}>
+                          {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
+                        </div>
+                        <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{l.body}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {!letterLoading && !letterError && letters.length > 0 && (letterTotalPages > 1 || letterHasMore) && (
+                <div style={{ ...styles.pager, width: '100%', marginTop: '10px' }}>
+                  <button onClick={goLetterPrev} disabled={letterPageNow <= 1 || letterMoreLoading} aria-label="이전 페이지"
+                    style={{ ...styles.pagerArrow, opacity: letterPageNow <= 1 ? 0.3 : 1 }}>‹</button>
+                  <div style={styles.pagerNums}>
+                    {letterPagerNumbers.map((n) => (
+                      <button key={n} onClick={() => setLetterPage(n)}
+                        style={{ ...styles.pagerNum, ...(n === letterPageNow ? styles.pagerNumOn : null) }}>{n}</button>
+                    ))}
+                  </div>
+                  <button onClick={goLetterNext} disabled={!letterCanNext || letterMoreLoading} aria-label="다음 페이지"
+                    style={{ ...styles.pagerArrow, opacity: !letterCanNext || letterMoreLoading ? 0.3 : 1 }}>›</button>
+                </div>
+              )}
+              <button
+                onClick={() => loadLetters(false)}
+                disabled={letterLoading}
+                style={{ ...styles.logoutBtn, marginTop: '12px', opacity: letterLoading ? 0.5 : 1 }}
+              >
+                새로고침
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'ranking' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
