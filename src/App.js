@@ -1224,7 +1224,7 @@ export default function App() {
                       {h.type === 'letter' ? (h.fromId === '익명' ? '💌 익명의 편지' : `💌 ${h.fromId} 님의 편지`) : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
                     </div>
                     {h.type === 'letter' ? (
-                      <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{h.body}</div>
+                      <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{h.body}</div>
                     ) : (
                       <b style={{ color: '#CFE0FF' }}>
                         {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
@@ -1826,7 +1826,7 @@ export default function App() {
                 onChange={(e) => setLetterBody(e.target.value.slice(0, LETTER_MAX))}
                 placeholder="전하고 싶은 말을 적어 주십시오"
                 rows={6}
-                style={{ ...styles.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }}
+                style={{ ...styles.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.7, fontSize: '14px', fontWeight: 400, textAlign: 'left' }}
               />
               <button
                 onClick={handleSendLetter}
@@ -1870,7 +1870,7 @@ export default function App() {
                           📮 <b style={{ color: '#CFE0FF' }}>{l.fromId}</b> → <b style={{ color: '#CFE0FF' }}>{l.toId}</b>
                           {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
-                        <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{l.body}</div>
+                        <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{l.body}</div>
                       </div>
                     );
                   })}
@@ -1923,7 +1923,7 @@ export default function App() {
                         <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '6px' }}>
                           {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
                         </div>
-                        <div style={{ color: '#FFFFFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.5 }}>{l.body}</div>
+                        <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{l.body}</div>
                       </div>
                     );
                   })}
