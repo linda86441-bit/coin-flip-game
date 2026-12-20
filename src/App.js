@@ -994,8 +994,8 @@ export default function App() {
       {/* 상단 헤더 */}
       <div className="hdr" style={styles.header}>
         <div style={styles.headerTitle}>Fix-d-Store</div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '12px', color: '#9DB0D6' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <span style={{ fontSize: '12px', color: '#9DB0D6', whiteSpace: 'nowrap' }}>
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
           </span>
           {isAdmin && (
@@ -1673,8 +1673,8 @@ const styles = {
     width: '100%', maxWidth: '380px', margin: '0 auto', padding: '16px 16px 48px',
     boxSizing: 'border-box', color: '#FFFFFF', minHeight: '100vh',
   },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 2px 6px' },
-  headerTitle: { fontSize: '20px', fontWeight: '800', letterSpacing: '0.5px' },
+  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', padding: '4px 2px 6px' },
+  headerTitle: { fontSize: '20px', fontWeight: '800', letterSpacing: '0.5px', whiteSpace: 'nowrap' },
   adminBadge: {
     marginLeft: '6px', padding: '2px 6px', borderRadius: '4px', fontSize: '10px',
     fontWeight: '800', backgroundColor: '#FBBF24', color: '#0B1430',
@@ -1798,6 +1798,7 @@ const styles = {
   logoutBtn: {
     backgroundColor: 'transparent', border: '1px solid rgba(160,190,255,0.3)', color: '#CFE0FF',
     padding: '5px 12px', borderRadius: '4px', fontSize: '11px', cursor: 'pointer',
+    whiteSpace: 'nowrap', flexShrink: 0,
   },
   resultBox: {
     width: '100%', maxWidth: '420px', padding: '13px', backgroundColor: 'rgba(8,15,40,0.7)', border: '1px solid',
