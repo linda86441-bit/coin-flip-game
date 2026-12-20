@@ -741,6 +741,29 @@ export default function App() {
 
   const mailIsMine = (h) => h.toUid === user.uid && ['gold', 'grant', 'item'].includes(h.type) && h.createdAt && h.createdAt.toMillis;
   const mailAll = [...mailRows, ...mailExtra.filter((x) => !mailRows.some((r) => r.id === x.id))];
+  // 🛠 시스템 점검 모드: 켜져 있으면 관리자만 이용 가능
+  const [maintenance, setMaintenance] = useState(false);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'config', 'maintenance'),
+      (snap) => setMaintenance(snap.exists() && snap.data().on === true),
+      (err) => { console.error('점검 상태 확인 실패:', err); });
+    return () => unsub();
+  }, []);
+
+  const toggleMaintenance = async () => {
+    const next = !maintenance;
+    if (!window.confirm(next
+      ? '점검 모드를 켭니다.\n관리자를 제외한 모든 이용자가 이용할 수 없게 됩니다. 계속하시겠습니까?'
+      : '점검 모드를 끄고 이용자의 접속을 다시 허용하시겠습니까?')) return;
+    try {
+      await setDoc(doc(db, 'config', 'maintenance'), { on: next });
+    } catch (e) {
+      console.error(e);
+      alert(errMsg(e));
+    }
+  };
+
   const mailUnread = mailSeen === null ? [] : mailRows.filter((h) => h.createdAt.toMillis() > mailSeen);
   const mailTotalPages = Math.max(1, Math.ceil(mailAll.length / MAIL_VIEW));
   const mailPageNow = Math.min(mailPage, mailTotalPages);
@@ -882,6 +905,28 @@ export default function App() {
     return <div style={{ color: '#fff', textAlign: 'center', marginTop: '50px' }}>로딩 중...</div>;
   }
 
+  // 점검 중 화면: 관리자만 통과 (로그인 전에는 '관리자 로그인'을 눌러야 로그인 창이 보임)
+  if (maintenance && !(user && isAdmin) && !(!user && showAdminLogin)) {
+    return (
+      <div style={styles.container}>
+        <style>{globalCss}</style>
+        <div style={{ ...styles.gameCard, maxWidth: '380px' }}>
+          <div style={{ fontSize: '40px', marginBottom: '8px' }}>⚠️</div>
+          <h1 style={{ fontSize: '22px', fontWeight: 'bold', marginBottom: '8px' }}>시스템 점검 중입니다.</h1>
+          <p style={{ ...styles.subtitle, lineHeight: 1.6, textAlign: 'center' }}>
+            더 나은 서비스를 위해 점검하고 있습니다.<br />
+            잠시 후 다시 이용해 주십시오.
+          </p>
+          {user ? (
+            <button onClick={handleLogout} style={{ ...styles.logoutBtn, marginTop: '12px' }}>로그아웃</button>
+          ) : (
+            <button onClick={() => setShowAdminLogin(true)} style={{ ...styles.logoutBtn, marginTop: '12px', opacity: 0.6 }}>관리자 로그인</button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // 데이터 불러오기 실패 화면 (기본값을 보여주지 않고 이용을 막음)
   if (user && loadError) {
     return (
@@ -953,6 +998,11 @@ export default function App() {
           <span style={{ fontSize: '12px', color: '#9DB0D6' }}>
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
           </span>
+          {isAdmin && (
+            <button onClick={toggleMaintenance} style={{ ...styles.logoutBtn, ...(maintenance ? { background: '#B45309', color: '#FFFFFF' } : null) }}>
+              🛠 점검 {maintenance ? 'ON' : 'OFF'}
+            </button>
+          )}
           <button onClick={toggleMail} style={styles.logoutBtn}>
             🔔︎{mailUnread.length > 0 ? ` ${mailUnread.length}` : ''}
           </button>
