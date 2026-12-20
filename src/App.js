@@ -97,6 +97,19 @@ const historyView = (h, myUid) => {
   }
 };
 
+// 편지 글씨체 (id 는 firestore.rules 의 font 목록과 같게 유지)
+const LETTER_FONTS = [
+  { id: 'default', label: '기본', family: "'Pretendard', sans-serif", size: 14 },
+  { id: 'myeongjo', label: '명조체', family: "'Nanum Myeongjo', serif", size: 14 },
+  { id: 'pen', label: '손글씨', family: "'Nanum Pen Script', cursive", size: 19 },
+  { id: 'brush', label: '붓글씨', family: "'Nanum Brush Script', cursive", size: 21 },
+  { id: 'gaegu', label: '귀여운 글씨', family: "'Gaegu', cursive", size: 17 },
+];
+const letterTextStyle = (fontId) => {
+  const f = LETTER_FONTS.find((x) => x.id === fontId) || LETTER_FONTS[0];
+  return { color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontWeight: 400, fontFamily: f.family, fontSize: `${f.size}px` };
+};
+
 // 하루에 주어지는 게임 횟수
 const DAILY_GAMES = 3;
 
@@ -106,6 +119,7 @@ const getTodayString = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString(
 // 전역 CSS (폰트, 레이아웃, 애니메이션)
 const globalCss = `
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
+@import url('https://fonts.googleapis.com/css2?family=Gaegu&family=Nanum+Brush+Script&family=Nanum+Myeongjo&family=Nanum+Pen+Script&display=swap');
 body {
   margin: 0; background-attachment: fixed;
   background:
@@ -747,7 +761,7 @@ export default function App() {
       limit(10)
     ), (snap) => {
       setMailLetters(snap.docs
-        .map((d) => ({ id: `letter_${d.id}`, type: 'letter', fromId: d.data().fromName, body: d.data().body, createdAt: d.data().createdAt, toUid: user.uid }))
+        .map((d) => ({ id: `letter_${d.id}`, type: 'letter', fromId: d.data().fromName, body: d.data().body, font: d.data().font, createdAt: d.data().createdAt, toUid: user.uid }))
         .filter((h) => h.createdAt && h.createdAt.toMillis));
     }, (err) => { console.error('편지 알림 확인 실패:', err); });
     return () => { unsubSeen(); unsubRows(); unsubLetters(); };
@@ -843,6 +857,7 @@ export default function App() {
   const [letterTo, setLetterTo] = useState('');
   const [letterBody, setLetterBody] = useState('');
   const [letterAnon, setLetterAnon] = useState(true);
+  const [letterFont, setLetterFont] = useState('default');
   const [letterSending, setLetterSending] = useState(false);
   const [letters, setLetters] = useState([]);
   const [letterLoading, setLetterLoading] = useState(false);
@@ -993,6 +1008,7 @@ export default function App() {
           toUid: targetDoc.id,
           fromName: letterAnon ? '익명' : myId,
           body,
+          font: letterFont,
           logId: logRef.id,
           createdAt: serverTimestamp()
         });
@@ -1002,6 +1018,7 @@ export default function App() {
       alert(`[${toId}] 님에게 편지를 보냈습니다. (${itemLabel(TICKET_ID)} 1개 사용)`);
       setLetterBody('');
       setLetterTo('');
+      setLetterFont('default');
     } catch (error) {
       console.error('편지 보내기 실패:', error);
       alert(`편지 보내기 실패: ${errMsg(error)}`);
@@ -1224,7 +1241,7 @@ export default function App() {
                       {h.type === 'letter' ? (h.fromId === '익명' ? '💌 익명의 편지' : `💌 ${h.fromId} 님의 편지`) : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
                     </div>
                     {h.type === 'letter' ? (
-                      <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{h.body}</div>
+                      <div style={letterTextStyle(h.font)}>{h.body}</div>
                     ) : (
                       <b style={{ color: '#CFE0FF' }}>
                         {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
@@ -1818,6 +1835,27 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>글씨체</label>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                {LETTER_FONTS.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setLetterFont(f.id)}
+                    style={{
+                      ...styles.subTabBtn,
+                      flex: '1 1 auto',
+                      padding: '8px 12px',
+                      fontFamily: f.family,
+                      fontSize: `${f.size}px`,
+                      fontWeight: 400,
+                      backgroundColor: letterFont === f.id ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                      color: letterFont === f.id ? '#CFE0FF' : '#9DB0D6',
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
               <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>
                 편지 내용 ({letterBody.length}/{LETTER_MAX})
               </label>
@@ -1826,7 +1864,7 @@ export default function App() {
                 onChange={(e) => setLetterBody(e.target.value.slice(0, LETTER_MAX))}
                 placeholder="전하고 싶은 말을 적어 주십시오"
                 rows={6}
-                style={{ ...styles.input, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.7, fontSize: '14px', fontWeight: 400, textAlign: 'left' }}
+                style={{ ...styles.input, ...letterTextStyle(letterFont), color: '#FFFFFF', resize: 'vertical', textAlign: 'left' }}
               />
               <button
                 onClick={handleSendLetter}
@@ -1870,7 +1908,7 @@ export default function App() {
                           📮 <b style={{ color: '#CFE0FF' }}>{l.fromId}</b> → <b style={{ color: '#CFE0FF' }}>{l.toId}</b>
                           {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
-                        <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{l.body}</div>
+                        <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
                       </div>
                     );
                   })}
@@ -1923,7 +1961,7 @@ export default function App() {
                         <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '6px' }}>
                           {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
                         </div>
-                        <div style={{ color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontSize: '14px', fontWeight: 400 }}>{l.body}</div>
+                        <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
                       </div>
                     );
                   })}
