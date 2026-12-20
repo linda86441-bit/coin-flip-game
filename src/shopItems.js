@@ -13,7 +13,7 @@
 export const SHOP_ITEMS = [
   { id: 'item_01', name: '확성기', price: 25, desc: '나를 봐라!\n사용 시, 본인의 게시글 1개를 하루 동안 공지에 올릴 수 있다.\n러닝 도중 1번만 사용이 가능하다.', img: 'item1.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리합니다' },
   { id: 'item_02', name: '사탕', price: 5, desc: 'Eat me!\n알록달록한 사탕이 잔뜩이다.\n호감 쌓기엔 단것만 한 것이 없을 테다.', img: 'item2.png', icon: '🎁', usage: 'none', useNote: '소장용 (사용 불가)' },
-  { id: 'item_03', name: '구형통신기', price: 30, desc: '모시모시?\n2개가 한 쌍으로, 나눠 가질 수 있다.\n구형이기에 지도 내 거리만큼의 범위에서만 통신이 가능하다.', img: 'item3.png', icon: '🎁', usage: 'none', useNote: '소장용 (사용 불가)' },
+  { id: 'item_03', name: '구형통신기', price: 30, desc: '모시모시?\n2개가 한 쌍으로, 나눠 가질 수 있다.\n구형이기에 지도 내 거리만큼의 범위에서만 통신이 가능하다.', img: 'item3.png', icon: '🎁', usage: 'none', pack: 2, freeSend: true, useNote: '소장용 (사용 불가) · 1개 구매 시 2개 지급, 양도에 전달권 불필요' },
   { id: 'item_04', name: '전달권', price: 5, desc: '이 편지는 경계구역에서 시작되었으며·······.\n아이템 양도 및 편지 전달이 가능하다.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템을 양도할 때 자동으로 사용됩니다' },
 ];
 
@@ -24,6 +24,10 @@ export const TICKET_ID = 'item_04';
 const BY_ID = Object.fromEntries(SHOP_ITEMS.map((i) => [i.id, i]));
 
 // 저장된 키(id) → 화면에 보여줄 이름. 예전 기록(이름으로 저장된 것)은 그대로 보여줍니다.
+// pack: 1개를 구매할 때 지급되는 개수 (기본 1) / freeSend: 양도할 때 전달권이 필요 없는 아이템
+// ★ firestore.rules 의 packOf() / freeSend() 도 같게 맞춰 두어야 합니다.
+export const packOf = (key) => (BY_ID[key] && BY_ID[key].pack) || 1;
+export const freeSendOf = (key) => !!(BY_ID[key] && BY_ID[key].freeSend);
 export const usageOf = (key) => (BY_ID[key] ? BY_ID[key].usage : 'none');
 export const useNoteOf = (key) => (BY_ID[key] ? BY_ID[key].useNote || '' : '');
 

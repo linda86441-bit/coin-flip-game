@@ -20,7 +20,7 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
-import { SHOP_ITEMS, itemLabel, usageOf, TICKET_ID } from './shopItems';
+import { SHOP_ITEMS, itemLabel, usageOf, TICKET_ID, packOf, freeSendOf } from './shopItems';
 
 // 시스템(관리자) 계정이 유저 대신 사용 처리할 수 있는 아이템
 const SYSTEM_ITEMS = SHOP_ITEMS.filter((i) => i.usage === 'system');
@@ -55,7 +55,7 @@ const historyView = (h, myUid) => {
   const stk = fmt(h.amount);
   switch (h.type) {
     case 'buy':
-      return { label: `🛒 ${itemLabel(h.item)} ×${qty} 구매`, value: h.amount > 0 ? `-${stk}` : '무료', color: '#CFE0FF' };
+      return { label: `🛒 ${itemLabel(h.item)} ×${qty} 구매${packOf(h.item) > 1 ? ` (${qty * packOf(h.item)}개 지급)` : ''}`, value: h.amount > 0 ? `-${stk}` : '무료', color: '#CFE0FF' };
     case 'rps': {
       const o = h.outcome || (h.amount > 0 ? 'win' : h.amount < 0 ? 'lose' : 'draw');
       return {
@@ -281,7 +281,7 @@ export default function App() {
     }
     const bet = Math.floor(Number(betAmount));
     if (!bet || bet <= 0 || (!isAdmin && bet > gold)) {
-      alert('베팅할 칭찬 스티커 수를 다시 확인해 주세요.');
+      alert('베팅할 칭찬 스티커 수를 다시 확인해 주십시오.');
       return;
     }
 
@@ -342,7 +342,7 @@ export default function App() {
         if (!isAdmin && nowGold < totalPrice) throw new Error('칭찬 스티커가 부족합니다!');
         const inv = toInv(data.inventory);
         const newGold = isAdmin ? nowGold : nowGold - totalPrice;
-        const newInventory = { ...inv, [item.id]: (inv[item.id] || 0) + qty };
+        const newInventory = { ...inv, [item.id]: (inv[item.id] || 0) + qty * packOf(item.id) };
 
         const logRef = doc(collection(db, 'transfers'));
         transaction.update(userDocRef, { gold: newGold, inventory: newInventory, lastLogId: logRef.id });
@@ -360,7 +360,7 @@ export default function App() {
       });
       setGold(result.newGold);
       setInventory(result.newInventory);
-      alert(`[${item.name}] ${qty}개를 성공적으로 구매하셨습니다!`);
+      alert(`[${item.name}] ${qty}개를 성공적으로 구매하셨습니다!${packOf(item.id) > 1 ? ` (${qty * packOf(item.id)}개 지급)` : ''}`);
     } catch (error) {
       console.error('구매 저장 실패:', error);
       alert(`구매에 실패했습니다. 칭찬 스티커는 차감되지 않았습니다.\n${errMsg(error)}`);
@@ -461,7 +461,7 @@ export default function App() {
       alert('양도할 개수를 1~99 사이로 입력해 주십시오.');
       return;
     }
-    if (ticketCount < 1) {
+    if (!freeSendOf(selectedItemToTransfer) && ticketCount < 1) {
       alert(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
       return;
     }
@@ -504,8 +504,8 @@ export default function App() {
         const targetInv = toInv(targetDoc.data().inventory);
         const newMyInv = { ...myInv, [selectedItemToTransfer]: myInv[selectedItemToTransfer] - qty };
         // 양도할 때마다 전달권 1개 사용
-        newMyInv[TICKET_ID] = (newMyInv[TICKET_ID] || 0) - 1;
-        if (newMyInv[TICKET_ID] < 0) {
+        if (!freeSendOf(selectedItemToTransfer)) newMyInv[TICKET_ID] = (newMyInv[TICKET_ID] || 0) - 1;
+        if ((newMyInv[TICKET_ID] || 0) < 0) {
           throw new Error(`아이템을 양도하려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다.`);
         }
         const newTargetInv = { ...targetInv, [selectedItemToTransfer]: (targetInv[selectedItemToTransfer] || 0) + qty };
@@ -529,7 +529,7 @@ export default function App() {
       });
       if (invAfter !== null) setInventory(invAfter);
 
-      alert(`[${cleanTargetId}] 님에게 [${itemLabel(selectedItemToTransfer)}] ${qty}개를 전달했습니다! (${itemLabel(TICKET_ID)} 1개 사용)`);
+      alert(`[${cleanTargetId}] 님에게 [${itemLabel(selectedItemToTransfer)}] ${qty}개를 전달했습니다!${freeSendOf(selectedItemToTransfer) ? '' : ` (${itemLabel(TICKET_ID)} 1개 사용)`}`);
       setTargetItemUserId('');
       setSelectedItemToTransfer('');
       setTransferItemQty(1);
@@ -967,12 +967,12 @@ export default function App() {
     const body = letterBody.trim();
     const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
     const myTickets = (inventory && inventory[TICKET_ID]) || 0;
-    if (!toId) { alert('받는 사람 아이디를 입력해 주세요.'); return; }
+    if (!toId) { alert('받는 사람 아이디를 입력해 주십시오.'); return; }
     if (toId === myId) { alert('본인에게는 편지를 보낼 수 없습니다.'); return; }
     if (!body) { alert('편지 내용을 입력해 주십시오.'); return; }
     if (body.length > LETTER_MAX) { alert(`편지는 ${LETTER_MAX}자까지 쓸 수 있습니다.`); return; }
     if (myTickets < 1) {
-      alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주세요.`);
+      alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
       return;
     }
     if (!window.confirm(`[${toId}] 님에게 ${letterAnon ? '익명' : '본인 이름'}으로 편지를 보냅니다.\n${itemLabel(TICKET_ID)} 1개가 사용되며 되돌릴 수 없습니다. 보내시겠습니까?`)) return;
@@ -1102,7 +1102,7 @@ export default function App() {
   // 아이템 양도: 전달권 1개가 필요 (양도할 때마다 1개 사용). 전달권 자체를 보낼 때는 수수료용 1개를 남겨야 함
   const ticketCount = inventory[TICKET_ID] || 0;
   const maxSendable = (k) => Math.min(99, (inventory[k] || 0) - (k === TICKET_ID ? 1 : 0));
-  const sendableItems = ticketCount >= 1 ? Object.keys(inventory).filter((k) => maxSendable(k) > 0) : [];
+  const sendableItems = Object.keys(inventory).filter((k) => maxSendable(k) > 0 && (freeSendOf(k) || ticketCount >= 1));
 
   const hasItems = Object.values(inventory).some((c) => c > 0);
   const displayUserId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '플레이어';
@@ -1167,7 +1167,7 @@ export default function App() {
               <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>아이디</label>
               <input
                 type="text"
-                placeholder="아이디 입력"
+                placeholder="아이디 입력 (한글 가능)"
                 value={inputId}
                 onChange={(e) => setInputId(e.target.value)}
                 style={styles.input}
@@ -1715,7 +1715,7 @@ export default function App() {
               </div>
 
               <p style={{ ...styles.subText, margin: '0 0 14px', textAlign: 'left', lineHeight: 1.5 }}>
-                아이템을 양도하려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (양도할 때마다 1개 사용) · 보유 {ticketCount}개
+                아이템을 양도하려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (양도할 때마다 1개 사용, 구형통신기는 전달권 없이 양도 가능) · 보유 {ticketCount}개
               </p>
 
               <div style={{ marginBottom: '20px', textAlign: 'left' }}>
@@ -1726,7 +1726,7 @@ export default function App() {
                     onChange={(e) => { setSelectedItemToTransfer(e.target.value); setTransferItemQty(1); }}
                     style={styles.input}
                   >
-                    <option value="">-- 아이템을 선택하세요. --</option>
+                    <option value="">-- 아이템을 선택하십시오 --</option>
                     {sendableItems.map((itemName) => (
                       <option key={itemName} value={itemName}>
                         {itemLabel(itemName)} (×{inventory[itemName]})
