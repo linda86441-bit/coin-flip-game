@@ -99,15 +99,14 @@ const historyView = (h, myUid) => {
 
 // 편지 글씨체 (id 는 firestore.rules 의 font 목록과 같게 유지)
 const LETTER_FONTS = [
-  { id: 'default', label: '기본', family: "'Pretendard', sans-serif", size: 14 },
-  { id: 'myeongjo', label: '명조체', family: "'Nanum Myeongjo', serif", size: 14 },
-  { id: 'pen', label: '손글씨', family: "'Nanum Pen Script', cursive", size: 19 },
-  { id: 'brush', label: '붓글씨', family: "'Nanum Brush Script', cursive", size: 21 },
-  { id: 'gaegu', label: '귀여운 글씨', family: "'Gaegu', cursive", size: 17 },
+  { id: 'default', label: '기본', family: "'Pretendard', sans-serif", size: 14, weight: 300 },
+  { id: 'myeongjo', label: '나눔명조', family: "'Nanum Myeongjo', serif", size: 14, weight: 400 },
+  { id: 'pen', label: '나눔펜', family: "'Nanum Pen Script', cursive", size: 19, weight: 400 },
+  { id: 'gaegu', label: '개구', family: "'Gaegu', cursive", size: 17, weight: 300 },
 ];
 const letterTextStyle = (fontId) => {
   const f = LETTER_FONTS.find((x) => x.id === fontId) || LETTER_FONTS[0];
-  return { color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontWeight: 400, fontFamily: f.family, fontSize: `${f.size}px` };
+  return { color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontWeight: f.weight, fontFamily: f.family, fontSize: `${f.size}px` };
 };
 
 // 하루에 주어지는 게임 횟수
@@ -119,7 +118,7 @@ const getTodayString = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString(
 // 전역 CSS (폰트, 레이아웃, 애니메이션)
 const globalCss = `
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
-@import url('https://fonts.googleapis.com/css2?family=Gaegu&family=Nanum+Brush+Script&family=Nanum+Myeongjo&family=Nanum+Pen+Script&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Gaegu:wght@300;400&family=Nanum+Myeongjo&family=Nanum+Pen+Script&display=swap');
 body {
   margin: 0; background-attachment: fixed;
   background:
@@ -1847,7 +1846,7 @@ export default function App() {
                       padding: '8px 12px',
                       fontFamily: f.family,
                       fontSize: `${f.size}px`,
-                      fontWeight: 400,
+                      fontWeight: f.weight,
                       backgroundColor: letterFont === f.id ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
                       color: letterFont === f.id ? '#CFE0FF' : '#9DB0D6',
                     }}
