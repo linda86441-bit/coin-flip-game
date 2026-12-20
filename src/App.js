@@ -1237,10 +1237,12 @@ export default function App() {
                 return (
                   <div key={h.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px', borderLeft: unread ? '3px solid #CFE0FF' : '3px solid transparent' }}>
                     <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '4px' }}>
-                      {h.type === 'letter' ? (h.fromId === '익명' ? '💌 익명의 편지' : `💌 ${h.fromId} 님의 편지`) : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
+                      {h.type === 'letter' ? '💌 우체국' : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
                     </div>
                     {h.type === 'letter' ? (
-                      <div style={letterTextStyle(h.font)}>{h.body}</div>
+                      <b style={{ color: '#CFE0FF' }}>
+                        {h.fromId === '익명' ? '익명의 편지가 도착했습니다.' : `${h.fromId} 님에게서 편지가 도착했습니다.`}
+                      </b>
                     ) : (
                       <b style={{ color: '#CFE0FF' }}>
                         {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
