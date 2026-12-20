@@ -14,7 +14,7 @@ export const SHOP_ITEMS = [
   { id: 'item_01', name: '확성기', price: 25, desc: '나를 봐라!\n사용 시, 본인의 게시글 1개를 하루 동안 공지에 올릴 수 있습니다. 러닝 도중 1번만 사용이 가능합니다.', img: 'item1.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리합니다.' },
   { id: 'item_02', name: '사탕', price: 5, desc: 'Eat me!\n알록달록한 사탕이 잔뜩이다. 호감 쌓기엔 단것만 한 것이 없을 테다.', img: 'item2.png', icon: '🎁', usage: 'none', useNote: '소장용 (사용 불가)' },
   { id: 'item_03', name: '구형통신기', price: 30, desc: '모시모시?\n2개가 한 쌍으로, 나눠 가질 수 있다. 구형이기에 지도 내 거리만큼의 범위에서만 통신이 가능하다.', img: 'item3.png', icon: '🎁', usage: 'system', useNote: '시스템 계정이 사용 처리합니다.' },
-  { id: 'item_04', name: '전달권', price: 5, desc: '이 편지는 경계구역에서 시작되었으며······.\n아이템 양도 및 편지 전달이 가능하다.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템을 양도할 때 자동으로 사용됩니다.' },
+  { id: 'item_04', name: '전달권', price: 5, desc: '이 편지는 경계구역에서 시작되었으며······.\n아이템 양도 및 편지 전달이 가능하다.', img: 'item4.png', icon: '🎁', usage: 'none', useNote: '아이템 양도 및 편지를 보낼 때 자동으로 사용됩니다.' },
 ];
 
 // 아이템 양도에 필요한 '전달권' 아이템의 id. (양도할 때마다 전달권 1개가 사용됩니다)

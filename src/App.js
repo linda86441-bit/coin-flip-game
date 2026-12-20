@@ -281,7 +281,7 @@ export default function App() {
     }
     const bet = Math.floor(Number(betAmount));
     if (!bet || bet <= 0 || (!isAdmin && bet > gold)) {
-      alert('베팅할 칭찬 스티커 수를 다시 확인해 주십시오.');
+      alert('베팅할 칭찬 스티커 수를 다시 확인해 주세요.');
       return;
     }
 
@@ -967,12 +967,12 @@ export default function App() {
     const body = letterBody.trim();
     const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
     const myTickets = (inventory && inventory[TICKET_ID]) || 0;
-    if (!toId) { alert('받는 사람 아이디를 입력해 주십시오.'); return; }
+    if (!toId) { alert('받는 사람 아이디를 입력해 주세요.'); return; }
     if (toId === myId) { alert('본인에게는 편지를 보낼 수 없습니다.'); return; }
     if (!body) { alert('편지 내용을 입력해 주십시오.'); return; }
     if (body.length > LETTER_MAX) { alert(`편지는 ${LETTER_MAX}자까지 쓸 수 있습니다.`); return; }
     if (myTickets < 1) {
-      alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
+      alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주세요.`);
       return;
     }
     if (!window.confirm(`[${toId}] 님에게 ${letterAnon ? '익명' : '본인 이름'}으로 편지를 보냅니다.\n${itemLabel(TICKET_ID)} 1개가 사용되며 되돌릴 수 없습니다. 보내시겠습니까?`)) return;
@@ -1167,7 +1167,7 @@ export default function App() {
               <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>아이디</label>
               <input
                 type="text"
-                placeholder="아이디 입력 (한글 가능)"
+                placeholder="아이디 입력"
                 value={inputId}
                 onChange={(e) => setInputId(e.target.value)}
                 style={styles.input}
@@ -1726,7 +1726,7 @@ export default function App() {
                     onChange={(e) => { setSelectedItemToTransfer(e.target.value); setTransferItemQty(1); }}
                     style={styles.input}
                   >
-                    <option value="">-- 아이템을 선택하십시오 --</option>
+                    <option value="">-- 아이템을 선택하세요. --</option>
                     {sendableItems.map((itemName) => (
                       <option key={itemName} value={itemName}>
                         {itemLabel(itemName)} (×{inventory[itemName]})
@@ -1863,7 +1863,7 @@ export default function App() {
               <textarea
                 value={letterBody}
                 onChange={(e) => setLetterBody(e.target.value.slice(0, LETTER_MAX))}
-                placeholder="전하고 싶은 말을 적어 주십시오"
+                placeholder="내용을 입력하세요."
                 rows={6}
                 style={{ ...styles.input, ...letterTextStyle(letterFont), color: '#FFFFFF', resize: 'vertical', textAlign: 'left' }}
               />
@@ -1998,7 +1998,7 @@ export default function App() {
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>
-            {RANK_VIEW}명씩 보여드립니다 · 같은 개수는 공동 순위입니다{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
+            같은 개수는 공동 순위입니다{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
           </p>
 
           <div style={{ width: '100%' }}>
