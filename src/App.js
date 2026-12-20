@@ -1332,7 +1332,7 @@ export default function App() {
                     )}
                   </div>
                   <div style={{ fontWeight: '800', fontSize: '14px' }}>{item.name}</div>
-                  <div style={{ fontSize: '11px', color: '#9DB0D6', margin: '2px 0 4px' }}>{item.desc}</div>
+                  <div style={{ fontSize: '11px', color: '#9DB0D6', margin: '2px 0 4px', whiteSpace: 'pre-line' }}>{item.desc}</div>
                   {item.useNote && <div style={{ fontSize: '10.5px', color: '#8FA6D8', marginBottom: '4px' }}>· {item.useNote}</div>}
                   <div style={{ fontSize: '11px', color: '#CFE0FF', marginBottom: '8px' }}>보유 {owned}개</div>
                   <div style={styles.qtyRow}>
