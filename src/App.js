@@ -1804,7 +1804,7 @@ export default function App() {
               <input type="text" value={letterTo} onChange={(e) => setLetterTo(e.target.value)} placeholder="상대방 아이디" style={styles.input} />
               <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>보내는 사람 표시</label>
               <div style={{ display: 'flex', gap: '6px' }}>
-                {[[true, '🕶 익명'], [false, '🙂 본인 이름']].map(([v, label]) => (
+                {[[true, '익명'], [false, '본인 이름']].map(([v, label]) => (
                   <button
                     key={String(v)}
                     onClick={() => setLetterAnon(v)}
