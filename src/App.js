@@ -2199,16 +2199,17 @@ const styles = {
     width: '100%', border: 'none', borderRadius: '4px', padding: '10px 6px', color: '#0B1430',
     fontSize: '12px', fontWeight: '800', background: 'linear-gradient(180deg, #E4EEFF, #A9C4FF)',
   },
-  pager: { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '10px', marginTop: '10px' },
+  pager: { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px', marginTop: '10px', maxWidth: '100%' },
   pagerArrow: {
-    width: '32px', height: '32px', fontSize: '22px', lineHeight: 1, cursor: 'pointer',
+    width: '28px', height: '32px', flexShrink: 0, fontSize: '22px', lineHeight: 1, cursor: 'pointer',
     color: '#CFE0FF', backgroundColor: 'transparent', border: 'none',
   },
   pagerNums: {
     display: 'flex', border: '1px solid rgba(160,190,255,0.3)', borderRadius: '4px', overflow: 'hidden',
+    minWidth: 0, flex: '0 1 auto',
   },
   pagerNum: {
-    minWidth: '26px', height: '32px', padding: '0 4px', fontSize: '12px', fontWeight: '700', cursor: 'pointer',
+    minWidth: '18px', flex: '1 1 auto', height: '32px', padding: '0 3px', fontSize: '12px', fontWeight: '700', cursor: 'pointer',
     color: '#9DB0D6', backgroundColor: 'rgba(10,20,50,0.55)', border: 'none',
     borderRight: '1px solid rgba(160,190,255,0.2)',
   },
