@@ -1819,7 +1819,7 @@ export default function App() {
                   disabled={grantBusy || grantPickCount === 0}
                   style={{ ...styles.actionBtn, flex: 1, marginTop: 0, opacity: grantBusy || grantPickCount === 0 ? 0.5 : 1 }}
                 >
-                  {grantBusy ? '지급 중...' : grantPickCount === 0 ? '지급할 항목을 체크하십시오' : `지급하기 (${grantPickCount}명 · ${grantPickTotal}개)`}
+                  {grantBusy ? '지급 중...' : grantPickCount === 0 ? '지급할 항목 체크' : `지급하기 (${grantPickCount}명 · ${grantPickTotal}개)`}
                 </button>
                 <button onClick={() => setGrantPick({})} disabled={grantBusy || grantPickCount === 0} style={{ ...styles.logoutBtn, opacity: grantPickCount === 0 ? 0.4 : 1 }}>선택 해제</button>
                 <button onClick={() => loadGrantChars(true)} disabled={grantLoading} style={styles.logoutBtn}>새로고침</button>
