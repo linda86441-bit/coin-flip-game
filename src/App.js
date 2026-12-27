@@ -798,6 +798,30 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  // 📮 우체국 전용 모드: 켜져 있으면 일반 유저는 우체국(편지)만 이용 가능하고, 편지에 전달권이 필요 없음
+  const [postOnly, setPostOnly] = useState(false);
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'config', 'postonly'),
+      (snap) => setPostOnly(snap.exists() && snap.data().on === true),
+      (err) => { console.error('우체국 전용 상태 확인 실패:', err); });
+    return () => unsub();
+  }, []);
+  const lockOther = postOnly && !isAdmin;
+  useEffect(() => { if (lockOther) setActiveTab('post'); }, [lockOther]);
+
+  const togglePostOnly = async () => {
+    const next = !postOnly;
+    if (!window.confirm(next
+      ? '우체국 전용 모드를 켭니다.\n관리자를 제외한 모든 이용자는 편지 보내기·받기만 할 수 있고, 편지에 전달권이 필요 없어집니다. 계속하시겠습니까?'
+      : '우체국 전용 모드를 끄고 모든 기능을 다시 열겠습니까?')) return;
+    try {
+      await setDoc(doc(db, 'config', 'postonly'), { on: next });
+    } catch (e) {
+      console.error(e);
+      alert(errMsg(e));
+    }
+  };
+
   const toggleMaintenance = async () => {
     const next = !maintenance;
     if (!window.confirm(next
@@ -990,11 +1014,11 @@ export default function App() {
     if (toId === myId) { alert('본인에게는 편지를 보낼 수 없습니다.'); return; }
     if (!body) { alert('편지 내용을 입력해 주십시오.'); return; }
     if (body.length > LETTER_MAX) { alert(`편지는 ${LETTER_MAX}자까지 쓸 수 있습니다.`); return; }
-    if (myTickets < 1) {
+    if (!postOnly && myTickets < 1) {
       alert(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다. 상점에서 구매해 주십시오.`);
       return;
     }
-    if (!window.confirm(`[${toId}] 님에게 ${letterAnon ? '익명' : '본인 이름'}으로 편지를 보냅니다.\n${itemLabel(TICKET_ID)} 1개가 사용되며 되돌릴 수 없습니다. 보내시겠습니까?`)) return;
+    if (!window.confirm(`[${toId}] 님에게 ${letterAnon ? '익명' : '본인 이름'}으로 편지를 보냅니다.\n${postOnly ? '' : `${itemLabel(TICKET_ID)} 1개가 사용되며 `}되돌릴 수 없습니다. 보내시겠습니까?`)) return;
 
     setLetterSending(true);
     try {
@@ -1003,13 +1027,16 @@ export default function App() {
       const myDocRef = doc(db, 'users', user.uid);
       let invAfter = null;
       await runTransaction(db, async (transaction) => {
-        const mySnap = await transaction.get(myDocRef);
-        if (!mySnap.exists()) throw new Error('내 계정 정보를 찾을 수 없습니다.');
-        const myInv = toInv(mySnap.data().inventory);
-        if ((myInv[TICKET_ID] || 0) < 1) throw new Error(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다.`);
-        const newInv = { ...myInv, [TICKET_ID]: myInv[TICKET_ID] - 1 };
         const logRef = doc(collection(db, 'transfers'));
-        transaction.update(myDocRef, { inventory: newInv, lastLogId: logRef.id });
+        let newInv = null;
+        if (!postOnly) {
+          const mySnap = await transaction.get(myDocRef);
+          if (!mySnap.exists()) throw new Error('내 계정 정보를 찾을 수 없습니다.');
+          const myInv = toInv(mySnap.data().inventory);
+          if ((myInv[TICKET_ID] || 0) < 1) throw new Error(`편지를 보내려면 ${itemLabel(TICKET_ID)} 1개가 필요합니다.`);
+          newInv = { ...myInv, [TICKET_ID]: myInv[TICKET_ID] - 1 };
+          transaction.update(myDocRef, { inventory: newInv, lastLogId: logRef.id });
+        }
         // 보낸 사람 기록 (받는 사람은 읽을 수 없음)
         transaction.set(logRef, {
           type: 'letter',
@@ -1033,7 +1060,7 @@ export default function App() {
         invAfter = newInv;
       });
       if (invAfter !== null) setInventory(invAfter);
-      alert(`[${toId}] 님에게 편지를 보냈습니다. (${itemLabel(TICKET_ID)} 1개 사용)`);
+      alert(`[${toId}] 님에게 편지를 보냈습니다.${postOnly ? '' : ` (${itemLabel(TICKET_ID)} 1개 사용)`}`);
       setLetterBody('');
       setLetterTo('');
       setLetterFont('default');
@@ -1329,6 +1356,11 @@ export default function App() {
             {displayUserId}{isAdmin && <span style={styles.adminBadge}>ADMIN</span>}
           </span>
           {isAdmin && (
+            <button onClick={togglePostOnly} style={{ ...styles.logoutBtn, ...(postOnly ? { background: '#1D4ED8', color: '#FFFFFF' } : null) }}>
+              📮 우체국 전용 {postOnly ? 'ON' : 'OFF'}
+            </button>
+          )}
+          {isAdmin && (
             <button onClick={toggleMaintenance} style={{ ...styles.logoutBtn, ...(maintenance ? { background: '#B45309', color: '#FFFFFF' } : null) }}>
               🛠 점검 {maintenance ? 'ON' : 'OFF'}
             </button>
@@ -1394,7 +1426,14 @@ export default function App() {
         </div>
       )}
 
+      {lockOther && (
+        <div className="main" style={{ ...styles.dashboardCard, textAlign: 'center', fontSize: '13px', color: '#CFE0FF', lineHeight: 1.6 }}>
+          지금은 <b>우체국</b>만 이용할 수 있습니다. 편지를 보내고 받을 수 있습니다.
+        </div>
+      )}
+
       {/* 내 정보 / 내역 패널 */}
+      {!lockOther && (
       <div className="side" style={styles.dashboardCard}>
         <div style={{ display: 'flex', gap: '4px', marginBottom: '10px' }}>
           <button
@@ -1508,7 +1547,10 @@ export default function App() {
         )}
       </div>
 
+      )}
+
       {/* 메뉴 탭 */}
+      {!lockOther && (
       <div className="main" style={styles.tabGroup}>
         <button
           onClick={() => setActiveTab('game')}
@@ -1562,8 +1604,10 @@ export default function App() {
         </button>
       </div>
 
+      )}
+
       {/* TAB 1: 게임 */}
-      {activeTab === 'game' && (
+      {(lockOther ? 'post' : activeTab) === 'game' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 가위바위보 ]</div>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '10px' }}>승리 2배 · 무승부 1배 · 패배 0.5배 환급 (소수점은 버림)</p>
@@ -1651,7 +1695,7 @@ export default function App() {
       )}
 
       {/* TAB 2: 상점 */}
-      {activeTab === 'shop' && (
+      {(lockOther ? 'post' : activeTab) === 'shop' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
           <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매할 수 있습니다</p>
@@ -1708,7 +1752,7 @@ export default function App() {
       )}
 
       {/* TAB 3: 양도 센터 */}
-      {activeTab === 'transfer' && (
+      {(lockOther ? 'post' : activeTab) === 'transfer' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 양도 센터 ]</div>
 
@@ -1998,7 +2042,7 @@ export default function App() {
       )}
 
       {/* TAB 4: 칭찬 스티커 순위 */}
-      {activeTab === 'post' && (
+      {(lockOther ? 'post' : activeTab) === 'post' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 우체국 ]</div>
           <div style={{ display: 'flex', gap: '6px', width: '100%', marginBottom: '16px' }}>
@@ -2020,7 +2064,9 @@ export default function App() {
           {postView === 'write' && (
             <div style={{ width: '100%' }}>
               <p style={{ ...styles.subText, marginTop: 0, lineHeight: 1.6 }}>
-                편지를 보내려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (보낼 때 자동 사용) · 보유 {ticketCount}개
+                {postOnly
+                  ? '지금은 전달권 없이 편지를 보낼 수 있습니다.'
+                  : <>편지를 보내려면 <b style={{ color: '#CFE0FF' }}>{itemLabel(TICKET_ID)}</b> 1개가 필요합니다 (보낼 때 자동 사용) · 보유 {ticketCount}개</>}
               </p>
               <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>받는 사람 아이디</label>
               <input type="text" value={letterTo} onChange={(e) => setLetterTo(e.target.value)} placeholder="상대방 아이디" style={styles.input} />
@@ -2073,12 +2119,12 @@ export default function App() {
               />
               <button
                 onClick={handleSendLetter}
-                disabled={letterSending || ticketCount < 1}
-                style={{ ...styles.actionBtn, marginTop: '14px', opacity: letterSending || ticketCount < 1 ? 0.5 : 1 }}
+                disabled={letterSending || (!postOnly && ticketCount < 1)}
+                style={{ ...styles.actionBtn, marginTop: '14px', opacity: letterSending || (!postOnly && ticketCount < 1) ? 0.5 : 1 }}
               >
-                {letterSending ? '보내는 중...' : `📮 편지 보내기 (${itemLabel(TICKET_ID)} 1개 사용)`}
+                {letterSending ? '보내는 중...' : postOnly ? '📮 편지 보내기' : `📮 편지 보내기 (${itemLabel(TICKET_ID)} 1개 사용)`}
               </button>
-              {ticketCount < 1 && (
+              {!postOnly && ticketCount < 1 && (
                 <p style={{ ...styles.subText, color: '#FF4D6D', marginTop: '8px' }}>
                   {itemLabel(TICKET_ID)}이(가) 없습니다. 상점에서 구매해 주십시오.
                 </p>
@@ -2198,7 +2244,7 @@ export default function App() {
         </div>
       )}
 
-      {activeTab === 'ranking' && (
+      {(lockOther ? 'post' : activeTab) === 'ranking' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>

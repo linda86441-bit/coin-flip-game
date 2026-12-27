@@ -78,12 +78,15 @@ module.exports = async (req, res) => {
     const ref = db.doc(`users/${uid}`);
     const maint = await db.doc('config/maintenance').get();
     const maintenanceOn = maint.exists && maint.data().on === true;
+    const postOnlySnap = await db.doc('config/postonly').get();
+    const postOnlyOn = postOnlySnap.exists && postOnlySnap.data().on === true;
     const out = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new HttpError(404, '계정 정보를 찾을 수 없습니다.');
       const d = snap.data();
       const isAdmin = d.isAdmin === true;
       if (maintenanceOn && !isAdmin) throw new HttpError(503, '시스템 점검 중입니다. 잠시 후 이용해 주십시오.');
+      if (postOnlyOn && !isAdmin) throw new HttpError(503, '지금은 우체국만 이용할 수 있습니다.');
       const t = today();
       const games = d.lastPlayDate === t ? (d.remainingGames ?? DAILY_GAMES) : DAILY_GAMES;
       const stickers = d.gold ?? 0; // 저장 필드 이름은 gold 그대로 (화면에서만 '칭찬 스티커'로 표시)
