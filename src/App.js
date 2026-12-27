@@ -81,7 +81,7 @@ const historyView = (h, myUid) => {
     case 'letter':
       return { label: `📮 ${h.toId}에게 편지 (${h.anon ? '익명' : '본인 이름'})`, value: `-${itemLabel(TICKET_ID)} ×1`, color: '#FF4D6D' };
     case 'grant':
-      return { label: sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급', value: `+${stk}`, color: '#FBBF24' };
+      return { label: `${sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급'}${h.reason ? ` (${h.reason})` : ''}`, value: `+${stk}`, color: '#FBBF24' };
     case 'item':
       return {
         label: sent ? `→ ${h.toId}에게 보냄` : `← ${h.fromId}에게 받음`,
@@ -107,6 +107,25 @@ const LETTER_FONTS = [
 const letterTextStyle = (fontId) => {
   const f = LETTER_FONTS.find((x) => x.id === fontId) || LETTER_FONTS[0];
   return { color: '#E8EEFF', whiteSpace: 'pre-wrap', wordBreak: 'break-word', lineHeight: 1.7, fontWeight: f.weight, fontFamily: f.family, fontSize: `${f.size}px` };
+};
+
+// [관리자] 캐릭터 스티커 지급 항목
+const GRANT_KINDS = [
+  { id: 'log', label: '로그', amount: 1 },
+  { id: 'event', label: '이벤트', amount: 3 },
+  { id: 'report', label: '일일보고서', amount: 3, daily: true }, // 캐릭터당 하루 1회
+];
+// 이름의 첫 글자를 ㄱㄴㄷ 초성으로 (한글이 아니면 그대로)
+const CHOSEONG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const CHOSEONG_GROUP = { 'ㄲ': 'ㄱ', 'ㄸ': 'ㄷ', 'ㅃ': 'ㅂ', 'ㅆ': 'ㅅ', 'ㅉ': 'ㅈ' };
+const initialOf = (name) => {
+  const c = (name || '').charCodeAt(0);
+  if (c >= 0xAC00 && c <= 0xD7A3) {
+    const cho = CHOSEONG[Math.floor((c - 0xAC00) / 588)];
+    return CHOSEONG_GROUP[cho] || cho;
+  }
+  const ch = (name || '').charAt(0).toUpperCase();
+  return ch || '#';
 };
 
 // 하루에 주어지는 게임 횟수
@@ -1025,6 +1044,111 @@ export default function App() {
     setLetterSending(false);
   };
 
+  // 🎁 [관리자] 캐릭터별 스티커 지급: 로그 / 이벤트 / 일일보고서를 체크하고 한 번에 지급
+  const [grantChars, setGrantChars] = useState([]);
+  const [grantLoading, setGrantLoading] = useState(false);
+  const [grantError, setGrantError] = useState('');
+  const [grantLoadedAt, setGrantLoadedAt] = useState(0);
+  const [grantSearch, setGrantSearch] = useState('');
+  const [grantPick, setGrantPick] = useState({}); // { uid: ['log', 'event', 'report'] }
+  const [grantBusy, setGrantBusy] = useState(false);
+
+  const loadGrantChars = async (force = false) => {
+    if (!user || !isAdmin) return;
+    if (!force && grantChars.length > 0 && Date.now() - grantLoadedAt < 60000) return;
+    setGrantLoading(true);
+    setGrantError('');
+    try {
+      const snap = await getDocs(collection(db, 'users'));
+      const rows = snap.docs
+        .filter((d) => d.data().isAdmin !== true && d.data().userId)
+        .map((d) => ({ uid: d.id, userId: d.data().userId, lastReportDay: d.data().lastReportDay || '' }))
+        .sort((a, b) => a.userId.localeCompare(b.userId, 'ko'));
+      setGrantChars(rows);
+      setGrantLoadedAt(Date.now());
+    } catch (e) {
+      console.error('캐릭터 목록 불러오기 실패:', e);
+      setGrantError('error');
+    }
+    setGrantLoading(false);
+  };
+
+  useEffect(() => {
+    if (isAdmin && activeTab === 'transfer' && transferType === 'gold') loadGrantChars(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, activeTab, transferType, user]);
+
+  const toggleGrantPick = (uid, kind) => {
+    setGrantPick((prev) => {
+      const cur = prev[uid] || [];
+      const next = cur.includes(kind) ? cur.filter((k) => k !== kind) : [...cur, kind];
+      const copy = { ...prev };
+      if (next.length === 0) delete copy[uid]; else copy[uid] = next;
+      return copy;
+    });
+  };
+
+  const grantSum = (kinds) => kinds.reduce((s, k) => s + (GRANT_KINDS.find((g) => g.id === k)?.amount || 0), 0);
+  const grantPickCount = Object.keys(grantPick).length;
+  const grantPickTotal = Object.values(grantPick).reduce((s, kinds) => s + grantSum(kinds), 0);
+
+  const handleGrantSubmit = async () => {
+    if (grantBusy || grantPickCount === 0) return;
+    const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
+    const entries = Object.entries(grantPick);
+    const names = new Map(grantChars.map((c) => [c.uid, c.userId]));
+    const summary = entries
+      .map(([uid, kinds]) => `${names.get(uid) || uid}: ${kinds.map((k) => GRANT_KINDS.find((g) => g.id === k).label).join('·')} (+${grantSum(kinds)}개)`)
+      .join('\n');
+    if (!window.confirm(`아래 내용으로 칭찬 스티커를 지급합니다. (총 ${grantPickCount}명, ${grantPickTotal}개)\n\n${summary}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
+
+    setGrantBusy(true);
+    const today = getTodayString();
+    const okList = [];
+    const failList = [];
+    for (const [uid, kinds] of entries) {
+      const label = kinds.map((k) => GRANT_KINDS.find((g) => g.id === k).label).join(', ');
+      const amount = grantSum(kinds);
+      const withReport = kinds.includes('report');
+      try {
+        const targetRef = doc(db, 'users', uid);
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(targetRef);
+          if (!snap.exists()) throw new Error('계정을 찾을 수 없습니다.');
+          const d = snap.data();
+          if (withReport && d.lastReportDay === today) throw new Error('오늘 일일보고서는 이미 지급했습니다.');
+          const update = { gold: (d.gold ?? 0) + amount };
+          if (withReport) update.lastReportDay = today;
+          transaction.update(targetRef, update);
+          transaction.set(doc(collection(db, 'transfers')), {
+            type: 'grant',
+            uids: [user.uid, uid],
+            fromUid: user.uid,
+            fromId: myId,
+            toUid: uid,
+            toId: d.userId,
+            amount,
+            reason: label,
+            createdAt: serverTimestamp()
+          });
+        });
+        okList.push({ uid, withReport });
+      } catch (e) {
+        console.error('지급 실패:', uid, e);
+        failList.push(`${names.get(uid) || uid}: ${e && e.message ? e.message : errMsg(e)}`);
+      }
+    }
+    // 화면 갱신: 지급이 끝난 캐릭터는 선택을 풀고, 일일보고서 완료 표시
+    setGrantChars((prev) => prev.map((c) => (okList.some((o) => o.uid === c.uid && o.withReport) ? { ...c, lastReportDay: today } : c)));
+    setGrantPick((prev) => {
+      const copy = { ...prev };
+      okList.forEach((o) => { delete copy[o.uid]; });
+      return copy;
+    });
+    setGrantBusy(false);
+    alert(`지급 완료: ${okList.length}명${failList.length ? `\n\n실패 ${failList.length}명\n${failList.join('\n')}` : ''}`);
+  };
+
   // 칭찬 스티커 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
   // 읽기 횟수를 아끼려고 탭을 열 때 50명(번호 10개 분량)씩만 읽고, 1분 안에는 다시 읽지 않음
   const RANK_VIEW = 5; // 한 페이지에 보여주는 인원
@@ -1237,7 +1361,7 @@ export default function App() {
                 return (
                   <div key={h.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px', borderLeft: unread ? '3px solid #CFE0FF' : '3px solid transparent' }}>
                     <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '4px' }}>
-                      {h.type === 'letter' ? '💌 우체국' : h.type === 'grant' ? '🎁 시스템 지급' : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
+                      {h.type === 'letter' ? '💌 우체국' : h.type === 'grant' ? `🎁 시스템 지급${h.reason ? ` · ${h.reason}` : ''}` : `✉️ ${h.fromId || '알 수 없음'} 님의 양도`} · {when}
                     </div>
                     {h.type === 'letter' ? (
                       <b style={{ color: '#CFE0FF' }}>
@@ -1624,7 +1748,87 @@ export default function App() {
           </div>
 
 
-          {transferType === 'gold' && (
+          {transferType === 'gold' && isAdmin && (
+            <div style={{ width: '100%' }}>
+              <p style={{ ...styles.subText, margin: '0 0 10px', textAlign: 'left', lineHeight: 1.6 }}>
+                캐릭터를 ㄱㄴㄷ 순으로 보여드립니다. 지급할 항목을 체크하고 [지급하기]를 누르십시오.<br />
+                {GRANT_KINDS.map((g) => `${g.label} ${g.amount}개${g.daily ? '(하루 1회)' : ''}`).join(' · ')}
+              </p>
+              <input
+                type="text"
+                value={grantSearch}
+                onChange={(e) => setGrantSearch(e.target.value)}
+                placeholder="캐릭터 이름 검색"
+                style={{ ...styles.input, padding: '10px', fontSize: '14px', marginBottom: '10px' }}
+              />
+
+              <div style={{ maxHeight: '420px', overflowY: 'auto', border: '1px solid rgba(160,190,255,0.2)', borderRadius: '4px' }}>
+                {grantLoading && grantChars.length === 0 ? (
+                  <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>불러오는 중...</p>
+                ) : grantError ? (
+                  <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', padding: '16px' }}>
+                    목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.
+                  </p>
+                ) : (() => {
+                  const q = grantSearch.trim();
+                  const list = grantChars.filter((c) => !q || c.userId.includes(q));
+                  if (list.length === 0) {
+                    return <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>캐릭터가 없습니다.</p>;
+                  }
+                  let lastInitial = '';
+                  return list.map((c) => {
+                    const ini = initialOf(c.userId);
+                    const head = ini !== lastInitial;
+                    lastInitial = ini;
+                    const picked = grantPick[c.uid] || [];
+                    const reportDone = c.lastReportDay === getTodayString();
+                    return (
+                      <div key={c.uid}>
+                        {head && (
+                          <div style={{ padding: '4px 12px', fontSize: '12px', fontWeight: '800', color: '#CFE0FF', background: 'rgba(160,190,255,0.12)' }}>{ini}</div>
+                        )}
+                        <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(160,190,255,0.12)', textAlign: 'left' }}>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#FFFFFF', marginBottom: '6px', wordBreak: 'break-all' }}>{c.userId}</div>
+                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                            {GRANT_KINDS.map((g) => {
+                              const disabled = grantBusy || (g.daily && reportDone);
+                              return (
+                                <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: disabled ? '#6B7BA6' : '#CFE0FF', cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                                  <input
+                                    type="checkbox"
+                                    checked={picked.includes(g.id)}
+                                    disabled={disabled}
+                                    onChange={() => toggleGrantPick(c.uid, g.id)}
+                                  />
+                                  {g.label} +{g.amount}
+                                  {g.daily && reportDone && <span style={{ fontSize: '11px' }}>(오늘 완료)</span>}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+
+              <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <button
+                  onClick={handleGrantSubmit}
+                  disabled={grantBusy || grantPickCount === 0}
+                  style={{ ...styles.actionBtn, flex: 1, marginTop: 0, opacity: grantBusy || grantPickCount === 0 ? 0.5 : 1 }}
+                >
+                  {grantBusy ? '지급 중...' : grantPickCount === 0 ? '지급할 항목을 체크하십시오' : `지급하기 (${grantPickCount}명 · ${grantPickTotal}개)`}
+                </button>
+                <button onClick={() => setGrantPick({})} disabled={grantBusy || grantPickCount === 0} style={{ ...styles.logoutBtn, opacity: grantPickCount === 0 ? 0.4 : 1 }}>선택 해제</button>
+                <button onClick={() => loadGrantChars(true)} disabled={grantLoading} style={styles.logoutBtn}>새로고침</button>
+              </div>
+              <p style={{ ...styles.subText, marginTop: '8px', textAlign: 'left' }}>지급한 내용은 내 정보 옆의 내역 탭에서 확인할 수 있습니다.</p>
+            </div>
+          )}
+
+          {transferType === 'gold' && !isAdmin && (
             <form onSubmit={handleTransferGold} style={{ width: '100%' }}>
               <div style={{ marginBottom: '14px', textAlign: 'left' }}>
                 <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>받는 플레이어 아이디</label>
