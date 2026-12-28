@@ -891,7 +891,7 @@ export default function App() {
   };
 
   // 📮 우체국 (편지 전달): 편지를 보낼 때 전달권 1개가 자동으로 사용됨
-  const LETTER_MAX = 300;
+  const LETTER_MAX = 1000;
   const LETTER_VIEW = 5;
   const LETTER_GROUP = 10;
   const LETTER_FETCH = 50;
