@@ -166,6 +166,7 @@ input:focus, select:focus { border-color: #CFE0FF !important; }
 // 편지 첨부 이미지는 Firebase Storage 에 원본 그대로 저장합니다.
 const storage = getStorage(auth.app);
 const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 한 장 최대 10MB
+const IMAGE_MAX_COUNT = 5; // 편지 한 통에 최대 5장
 const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 
 // 편지에 첨부된 이미지를 보여 주고, 다운로드 버튼을 제공합니다.
@@ -210,6 +211,16 @@ function LetterImage({ path, lazy }) {
       </a>
     </div>
   );
+}
+
+// 편지에 첨부된 이미지 여러 장 (lazy 면 버튼을 눌러야 불러옴)
+function LetterImages({ id, names, lazy }) {
+  const [open, setOpen] = useState(!lazy);
+  if (!names || names.length === 0) return null;
+  if (!open) {
+    return <button onClick={() => setOpen(true)} style={{ ...styles.logoutBtn, marginTop: '8px' }}>첨부 이미지 보기 ({names.length}장)</button>;
+  }
+  return names.map((n) => <LetterImage key={n} path={`letterImages/${id}/${n}`} />);
 }
 
 export default function App() {
@@ -950,25 +961,33 @@ export default function App() {
   const [letterBody, setLetterBody] = useState('');
   const [letterAnon, setLetterAnon] = useState(true);
   const [letterFont, setLetterFont] = useState('default');
-  const [letterFile, setLetterFile] = useState(null); // 첨부할 원본 파일
-  const [letterPreview, setLetterPreview] = useState('');
+  const [letterFiles, setLetterFiles] = useState([]); // 첨부할 원본 파일들 [{ file, preview }]
   const [letterImageBusy, setLetterImageBusy] = useState(false);
 
-  const clearLetterFile = () => {
-    if (letterPreview) URL.revokeObjectURL(letterPreview);
-    setLetterFile(null);
-    setLetterPreview('');
+  const clearLetterFiles = () => {
+    letterFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+    setLetterFiles([]);
+  };
+
+  const removeLetterFile = (idx) => {
+    const target = letterFiles[idx];
+    if (target) URL.revokeObjectURL(target.preview);
+    setLetterFiles(letterFiles.filter((_, i) => i !== idx));
   };
 
   const handlePickLetterImage = (e) => {
-    const file = e.target.files && e.target.files[0];
+    const picked = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
-    if (!IMAGE_TYPES[file.type]) { alert('PNG, JPG, GIF, WEBP 이미지만 첨부할 수 있습니다.'); return; }
-    if (file.size > IMAGE_MAX_BYTES) { alert('10MB 이하의 이미지만 첨부할 수 있습니다.'); return; }
-    if (letterPreview) URL.revokeObjectURL(letterPreview);
-    setLetterFile(file);
-    setLetterPreview(URL.createObjectURL(file));
+    if (picked.length === 0) return;
+    const room = IMAGE_MAX_COUNT - letterFiles.length;
+    if (picked.length > room) alert(`이미지는 최대 ${IMAGE_MAX_COUNT}장까지 첨부할 수 있습니다. 앞에서부터 ${room}장만 추가합니다.`);
+    const added = [];
+    for (const file of picked.slice(0, Math.max(room, 0))) {
+      if (!IMAGE_TYPES[file.type]) { alert(`${file.name}: PNG, JPG, GIF, WEBP 이미지만 첨부할 수 있습니다.`); continue; }
+      if (file.size > IMAGE_MAX_BYTES) { alert(`${file.name}: 10MB 이하의 이미지만 첨부할 수 있습니다.`); continue; }
+      added.push({ file, preview: URL.createObjectURL(file) });
+    }
+    if (added.length) setLetterFiles([...letterFiles, ...added]);
   };
   const [letterSending, setLetterSending] = useState(false);
   const [letters, setLetters] = useState([]);
@@ -1096,16 +1115,18 @@ export default function App() {
       if (!targetDoc) { alert('존재하지 않는 상대방 아이디입니다.'); setLetterSending(false); return; }
       const myDocRef = doc(db, 'users', user.uid);
       const logRef = doc(collection(db, 'transfers')); // 편지·이미지 경로에 같이 쓰는 번호
-      let imageName = '';
-      if (letterFile) {
+      let imageNames = [];
+      if (letterFiles.length > 0) {
         // 이미지를 먼저 올립니다 (원본 그대로)
-        imageName = `image.${IMAGE_TYPES[letterFile.type]}`;
+        imageNames = letterFiles.map((f, i) => `${i + 1}.${IMAGE_TYPES[f.file.type]}`);
         setLetterImageBusy(true);
         try {
-          await uploadBytes(storageRef(storage, `letterImages/${logRef.id}/${imageName}`), letterFile, {
-            contentType: letterFile.type,
-            contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(letterFile.name)}`,
-          });
+          await Promise.all(letterFiles.map((f, i) =>
+            uploadBytes(storageRef(storage, `letterImages/${logRef.id}/${imageNames[i]}`), f.file, {
+              contentType: f.file.type,
+              contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(f.file.name)}`,
+            })
+          ));
         } finally {
           setLetterImageBusy(false);
         }
@@ -1124,7 +1145,7 @@ export default function App() {
         // 보낸 사람 기록 (받는 사람은 읽을 수 없음)
         transaction.set(logRef, {
           type: 'letter',
-          ...(imageName ? { hasImage: true, imageName } : {}),
+          ...(imageNames.length ? { hasImage: true, imageNames } : {}),
           uids: [user.uid],
           fromUid: user.uid,
           fromId: myId,
@@ -1139,7 +1160,7 @@ export default function App() {
           fromName: letterAnon ? '익명' : myId,
           body,
           font: letterFont,
-          ...(imageName ? { hasImage: true, imageName } : {}),
+          ...(imageNames.length ? { hasImage: true, imageNames } : {}),
           logId: logRef.id,
           createdAt: serverTimestamp()
         });
@@ -1150,7 +1171,7 @@ export default function App() {
       setLetterBody('');
       setLetterTo('');
       setLetterFont('default');
-      clearLetterFile();
+      clearLetterFiles();
     } catch (error) {
       console.error('편지 보내기 실패:', error);
       alert(`편지 보내기 실패: ${errMsg(error)}`);
@@ -2349,17 +2370,18 @@ export default function App() {
                 rows={6}
                 style={{ ...styles.input, ...letterTextStyle(letterFont), color: '#FFFFFF', resize: 'vertical', textAlign: 'left' }}
               />
-              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>이미지 첨부 (선택, 1장)</label>
-              {letterFile ? (
-                <div>
-                  <img src={letterPreview} alt="첨부할 이미지 미리보기" style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '6px', display: 'block' }} />
-                  <p style={{ ...styles.subText, margin: '6px 0 0' }}>{letterFile.name} · {(letterFile.size / 1024 / 1024).toFixed(2)}MB (원본 그대로 전송)</p>
-                  <button onClick={clearLetterFile} style={{ ...styles.logoutBtn, marginTop: '8px' }}>첨부 취소</button>
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>이미지 첨부 (선택, 최대 {IMAGE_MAX_COUNT}장 · 현재 {letterFiles.length}장)</label>
+              {letterFiles.map((f, i) => (
+                <div key={f.preview} style={{ marginBottom: '10px' }}>
+                  <img src={f.preview} alt={`첨부할 이미지 ${i + 1}`} style={{ maxWidth: '100%', maxHeight: '160px', borderRadius: '6px', display: 'block' }} />
+                  <p style={{ ...styles.subText, margin: '6px 0 0' }}>{i + 1}. {f.file.name} · {(f.file.size / 1024 / 1024).toFixed(2)}MB (원본 그대로 전송)</p>
+                  <button onClick={() => removeLetterFile(i)} style={{ ...styles.logoutBtn, marginTop: '6px' }}>이 이미지 빼기</button>
                 </div>
-              ) : (
+              ))}
+              {letterFiles.length < IMAGE_MAX_COUNT && (
                 <label style={{ ...styles.logoutBtn, display: 'inline-block', padding: '8px 14px', fontSize: '12px', cursor: 'pointer' }}>
-                  이미지 선택 (PNG·JPG·GIF·WEBP, 10MB 이하)
-                  <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={handlePickLetterImage} style={{ display: 'none' }} />
+                  이미지 선택 (PNG·JPG·GIF·WEBP, 장당 10MB 이하)
+                  <input type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={handlePickLetterImage} style={{ display: 'none' }} />
                 </label>
               )}
               <button
@@ -2405,7 +2427,7 @@ export default function App() {
                           {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
-                        {l.hasImage && l.imageName && <LetterImage path={`letterImages/${l.id}/${l.imageName}`} lazy />}
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} lazy />}
                       </div>
                     );
                   })}
@@ -2459,7 +2481,7 @@ export default function App() {
                           {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
-                        {l.hasImage && l.imageName && <LetterImage path={`letterImages/${l.id}/${l.imageName}`} />}
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} />}
                       </div>
                     );
                   })}
