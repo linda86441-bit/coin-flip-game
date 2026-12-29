@@ -19,6 +19,7 @@ import {
   startAfter,
   serverTimestamp
 } from 'firebase/firestore';
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { auth, db } from './firebase';
 import { SHOP_ITEMS, itemLabel, usageOf, TICKET_ID, packOf, freeSendOf } from './shopItems';
 
@@ -161,6 +162,55 @@ button:not(:disabled):hover { filter: brightness(1.12); }
 button:not(:disabled):active { transform: scale(.97); }
 input:focus, select:focus { border-color: #CFE0FF !important; }
 `;
+
+// 편지 첨부 이미지는 Firebase Storage 에 원본 그대로 저장합니다.
+const storage = getStorage(auth.app);
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024; // 한 장 최대 10MB
+const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+
+// 편지에 첨부된 이미지를 보여 주고, 다운로드 버튼을 제공합니다.
+const letterImageCache = new Map();
+function LetterImage({ path, lazy }) {
+  const [url, setUrl] = useState(letterImageCache.get(path) || '');
+  const [state, setState] = useState(letterImageCache.has(path) ? 'done' : lazy ? 'idle' : 'loading');
+  const load = async () => {
+    setState('loading');
+    try {
+      const u = await getDownloadURL(storageRef(storage, path));
+      letterImageCache.set(path, u);
+      setUrl(u);
+      setState('done');
+    } catch (e) {
+      console.error('편지 이미지 불러오기 실패:', e);
+      setState(e && e.code === 'storage/object-not-found' ? 'none' : 'error');
+    }
+  };
+  useEffect(() => {
+    if (!lazy && state === 'loading') load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+
+  if (state === 'idle') {
+    return <button onClick={load} style={{ ...styles.logoutBtn, marginTop: '8px' }}>첨부 이미지 보기</button>;
+  }
+  if (state === 'loading') return <p style={{ fontSize: '12px', color: '#9DB0D6', margin: '8px 0 0' }}>이미지를 불러오는 중...</p>;
+  if (state === 'none') return <p style={{ fontSize: '12px', color: '#9DB0D6', margin: '8px 0 0' }}>첨부 이미지를 찾을 수 없습니다.</p>;
+  if (state === 'error') {
+    return (
+      <p style={{ fontSize: '12px', color: '#FF4D6D', margin: '8px 0 0' }}>
+        이미지를 불러오지 못했습니다. <button onClick={load} style={{ ...styles.logoutBtn, marginLeft: '6px' }}>다시 시도</button>
+      </p>
+    );
+  }
+  return (
+    <div style={{ marginTop: '10px' }}>
+      <img src={url} alt="편지 첨부 이미지" style={{ maxWidth: '100%', borderRadius: '6px', display: 'block' }} />
+      <a href={url} style={{ ...styles.logoutBtn, display: 'inline-block', marginTop: '8px', textDecoration: 'none' }}>
+        원본 이미지 다운로드
+      </a>
+    </div>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -900,6 +950,26 @@ export default function App() {
   const [letterBody, setLetterBody] = useState('');
   const [letterAnon, setLetterAnon] = useState(true);
   const [letterFont, setLetterFont] = useState('default');
+  const [letterFile, setLetterFile] = useState(null); // 첨부할 원본 파일
+  const [letterPreview, setLetterPreview] = useState('');
+  const [letterImageBusy, setLetterImageBusy] = useState(false);
+
+  const clearLetterFile = () => {
+    if (letterPreview) URL.revokeObjectURL(letterPreview);
+    setLetterFile(null);
+    setLetterPreview('');
+  };
+
+  const handlePickLetterImage = (e) => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!IMAGE_TYPES[file.type]) { alert('PNG, JPG, GIF, WEBP 이미지만 첨부할 수 있습니다.'); return; }
+    if (file.size > IMAGE_MAX_BYTES) { alert('10MB 이하의 이미지만 첨부할 수 있습니다.'); return; }
+    if (letterPreview) URL.revokeObjectURL(letterPreview);
+    setLetterFile(file);
+    setLetterPreview(URL.createObjectURL(file));
+  };
   const [letterSending, setLetterSending] = useState(false);
   const [letters, setLetters] = useState([]);
   const [letterLoading, setLetterLoading] = useState(false);
@@ -1005,7 +1075,7 @@ export default function App() {
   }, [activeTab, postView, user]);
 
   const handleSendLetter = async () => {
-    if (letterSending) return;
+    if (letterSending || letterImageBusy) return;
     const toId = letterTo.trim();
     const body = letterBody.trim();
     const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
@@ -1025,9 +1095,23 @@ export default function App() {
       const targetDoc = await findUserByLoginId(toId);
       if (!targetDoc) { alert('존재하지 않는 상대방 아이디입니다.'); setLetterSending(false); return; }
       const myDocRef = doc(db, 'users', user.uid);
+      const logRef = doc(collection(db, 'transfers')); // 편지·이미지 경로에 같이 쓰는 번호
+      let imageName = '';
+      if (letterFile) {
+        // 이미지를 먼저 올립니다 (원본 그대로)
+        imageName = `image.${IMAGE_TYPES[letterFile.type]}`;
+        setLetterImageBusy(true);
+        try {
+          await uploadBytes(storageRef(storage, `letterImages/${logRef.id}/${imageName}`), letterFile, {
+            contentType: letterFile.type,
+            contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(letterFile.name)}`,
+          });
+        } finally {
+          setLetterImageBusy(false);
+        }
+      }
       let invAfter = null;
       await runTransaction(db, async (transaction) => {
-        const logRef = doc(collection(db, 'transfers'));
         let newInv = null;
         if (!postOnly) {
           const mySnap = await transaction.get(myDocRef);
@@ -1040,6 +1124,7 @@ export default function App() {
         // 보낸 사람 기록 (받는 사람은 읽을 수 없음)
         transaction.set(logRef, {
           type: 'letter',
+          ...(imageName ? { hasImage: true, imageName } : {}),
           uids: [user.uid],
           fromUid: user.uid,
           fromId: myId,
@@ -1054,6 +1139,7 @@ export default function App() {
           fromName: letterAnon ? '익명' : myId,
           body,
           font: letterFont,
+          ...(imageName ? { hasImage: true, imageName } : {}),
           logId: logRef.id,
           createdAt: serverTimestamp()
         });
@@ -1064,6 +1150,7 @@ export default function App() {
       setLetterBody('');
       setLetterTo('');
       setLetterFont('default');
+      clearLetterFile();
     } catch (error) {
       console.error('편지 보내기 실패:', error);
       alert(`편지 보내기 실패: ${errMsg(error)}`);
@@ -1079,6 +1166,10 @@ export default function App() {
   const [grantSearch, setGrantSearch] = useState('');
   const [grantPick, setGrantPick] = useState({}); // { uid: ['log', 'event', 'report'] }
   const [grantBusy, setGrantBusy] = useState(false);
+  const [grantMode, setGrantMode] = useState('check'); // 'check' 체크 지급 | 'custom' 개수 직접 지정
+  const [customPick, setCustomPick] = useState({}); // { uid: true }
+  const [customAmount, setCustomAmount] = useState('');
+  const [customReason, setCustomReason] = useState('');
 
   const loadGrantChars = async (force = false) => {
     if (!user || !isAdmin) return;
@@ -1118,6 +1209,144 @@ export default function App() {
   const grantSum = (kinds) => kinds.reduce((s, k) => s + (GRANT_KINDS.find((g) => g.id === k)?.amount || 0), 0);
   const grantPickCount = Object.keys(grantPick).length;
   const grantPickTotal = Object.values(grantPick).reduce((s, kinds) => s + grantSum(kinds), 0);
+
+  // 캐릭터 목록 (ㄱㄴㄷ 순, 검색 포함). mode 'check': 항목 체크 / 'custom': 지급 대상만 선택
+  const renderGrantList = (mode) => (
+    <>
+              <input
+                type="text"
+                value={grantSearch}
+                onChange={(e) => setGrantSearch(e.target.value)}
+                placeholder="캐릭터 이름 검색"
+                style={{ ...styles.input, padding: '10px', fontSize: '14px', marginBottom: '10px' }}
+              />
+
+              <div style={{ maxHeight: '420px', overflowY: 'auto', border: '1px solid rgba(160,190,255,0.2)', borderRadius: '4px' }}>
+                {grantLoading && grantChars.length === 0 ? (
+                  <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>불러오는 중...</p>
+                ) : grantError ? (
+                  <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', padding: '16px' }}>
+                    목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.
+                  </p>
+                ) : (() => {
+                  const q = grantSearch.trim();
+                  const list = grantChars.filter((c) => !q || c.userId.includes(q));
+                  if (list.length === 0) {
+                    return <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>캐릭터가 없습니다.</p>;
+                  }
+                  let lastInitial = '';
+                  return list.map((c) => {
+                    const ini = initialOf(c.userId);
+                    const head = ini !== lastInitial;
+                    lastInitial = ini;
+                    const picked = grantPick[c.uid] || [];
+                    const reportDone = c.lastReportDay === getTodayString();
+                    return (
+                      <div key={c.uid}>
+                        {head && (
+                          <div style={{ padding: '4px 12px', fontSize: '12px', fontWeight: '800', color: '#CFE0FF', background: 'rgba(160,190,255,0.12)' }}>{ini}</div>
+                        )}
+                        <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(160,190,255,0.12)', textAlign: 'left' }}>
+                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#FFFFFF', marginBottom: '6px', wordBreak: 'break-all' }}>{c.userId}</div>
+                          {mode === 'custom' ? (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#CFE0FF', cursor: grantBusy ? 'not-allowed' : 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={!!customPick[c.uid]}
+                                disabled={grantBusy}
+                                onChange={() => toggleCustomPick(c.uid)}
+                              />
+                              선택
+                            </label>
+                          ) : (
+                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+                              {GRANT_KINDS.map((g) => {
+                                const disabled = grantBusy || (g.daily && reportDone);
+                                return (
+                                  <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: disabled ? '#6B7BA6' : '#CFE0FF', cursor: disabled ? 'not-allowed' : 'pointer' }}>
+                                    <input
+                                      type="checkbox"
+                                      checked={picked.includes(g.id)}
+                                      disabled={disabled}
+                                      onChange={() => toggleGrantPick(c.uid, g.id)}
+                                    />
+                                    {g.label} +{g.amount}
+                                    {g.daily && reportDone && <span style={{ fontSize: '11px' }}>(오늘 완료)</span>}
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+    </>
+  );
+
+  const toggleCustomPick = (uid) => setCustomPick((prev) => {
+    const copy = { ...prev };
+    if (copy[uid]) delete copy[uid]; else copy[uid] = true;
+    return copy;
+  });
+  const customPickCount = Object.keys(customPick).length;
+
+  // 개수와 사유를 직접 정해서 여러 명에게 지급
+  const handleCustomGrant = async () => {
+    if (grantBusy) return;
+    const amount = Number(customAmount);
+    const reason = customReason.trim();
+    const byUid = new Map(grantChars.map((c) => [c.uid, c]));
+    const targets = Object.keys(customPick).filter((uid) => byUid.has(uid)).map((uid) => byUid.get(uid));
+    if (targets.length === 0) { alert('지급할 유저를 선택해 주십시오.'); return; }
+    if (!Number.isInteger(amount) || amount < 1 || amount > 100000) { alert('지급할 개수는 1 이상의 정수로 입력해 주십시오.'); return; }
+    if (reason.length > 40) { alert('사유는 40자까지 입력할 수 있습니다.'); return; }
+    if (!window.confirm(`${targets.length}명에게 칭찬 스티커 ${amount}개씩 지급합니다. (합계 ${targets.length * amount}개)\n사유: ${reason || '(없음)'}\n\n${targets.map((t) => t.userId).join(', ')}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
+
+    setGrantBusy(true);
+    const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
+    const okNames = [];
+    const failList = [];
+    for (const c of targets) {
+      const name = c.userId;
+      try {
+        const targetRef = doc(db, 'users', c.uid);
+        await runTransaction(db, async (transaction) => {
+          const snap = await transaction.get(targetRef);
+          if (!snap.exists()) throw new Error('계정을 찾을 수 없습니다.');
+          const d = snap.data();
+          transaction.update(targetRef, { gold: (d.gold ?? 0) + amount });
+          transaction.set(doc(collection(db, 'transfers')), {
+            type: 'grant',
+            uids: [user.uid, c.uid],
+            fromUid: user.uid,
+            fromId: myId,
+            toUid: c.uid,
+            toId: d.userId,
+            amount,
+            ...(reason ? { reason } : {}),
+            createdAt: serverTimestamp()
+          });
+        });
+        okNames.push(name);
+      } catch (e) {
+        console.error('지급 실패:', name, e);
+        failList.push(`${name}: ${e && e.message ? e.message : errMsg(e)}`);
+      }
+    }
+    setGrantBusy(false);
+    // 지급이 끝난 유저는 선택을 풀고, 실패한 유저만 선택 상태로 남겨 다시 시도하기 쉽게 함
+    const doneUids = new Set(targets.filter((t) => okNames.includes(t.userId)).map((t) => t.uid));
+    setCustomPick((prev) => {
+      const copy = { ...prev };
+      doneUids.forEach((uid) => { delete copy[uid]; });
+      return copy;
+    });
+    if (failList.length === 0) { setCustomAmount(''); setCustomReason(''); }
+    alert(`지급 완료: ${okNames.length}명${failList.length ? `\n\n실패 ${failList.length}명\n${failList.join('\n')}` : ''}`);
+  };
 
   const handleGrantSubmit = async () => {
     if (grantBusy || grantPickCount === 0) return;
@@ -1794,68 +2023,69 @@ export default function App() {
 
           {transferType === 'gold' && isAdmin && (
             <div style={{ width: '100%' }}>
+              <div style={{ display: 'flex', gap: '6px', marginBottom: '12px' }}>
+                {[['check', '체크 지급'], ['custom', '개수 직접 지정']].map(([k, label]) => (
+                  <button
+                    key={k}
+                    onClick={() => setGrantMode(k)}
+                    style={{
+                      ...styles.subTabBtn,
+                      backgroundColor: grantMode === k ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
+                      color: grantMode === k ? '#CFE0FF' : '#9DB0D6',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {grantMode === 'custom' && (
+                <div style={{ textAlign: 'left' }}>
+                  <p style={{ ...styles.subText, margin: '0 0 10px', lineHeight: 1.6 }}>
+                    지급할 유저를 목록에서 선택하고, 개수와 사유를 직접 정해서 한꺼번에 지급합니다.
+                  </p>
+                  {renderGrantList('custom')}
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                    <div style={{ flex: '0 0 110px' }}>
+                      <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>1명당 개수</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={customAmount}
+                        onChange={(e) => setCustomAmount(e.target.value)}
+                        placeholder="개수"
+                        style={{ ...styles.input, padding: '10px', fontSize: '14px' }}
+                      />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>사유 ({customReason.length}/40)</label>
+                      <input
+                        type="text"
+                        value={customReason}
+                        onChange={(e) => setCustomReason(e.target.value.slice(0, 40))}
+                        placeholder="예) 이벤트 보상"
+                        style={{ ...styles.input, padding: '10px', fontSize: '14px', fontWeight: 400, textAlign: 'left' }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    onClick={handleCustomGrant}
+                    disabled={grantBusy || customPickCount === 0}
+                    style={{ ...styles.actionBtn, marginTop: '14px', opacity: grantBusy || customPickCount === 0 ? 0.5 : 1 }}
+                  >
+                    {grantBusy ? '지급 중...' : customPickCount === 0 ? '지급할 유저 선택' : `지급하기 (${customPickCount}명)`}
+                  </button>
+                  <p style={{ ...styles.subText, marginTop: '8px' }}>지급한 내용은 내 정보 옆의 내역 탭에서 확인할 수 있습니다.</p>
+                </div>
+              )}
+
+              {grantMode === 'check' && (
+              <div>
               <p style={{ ...styles.subText, margin: '0 0 10px', textAlign: 'left', lineHeight: 1.6 }}>
                 캐릭터를 ㄱㄴㄷ 순으로 보여드립니다. 지급할 항목을 체크하고 [지급하기]를 누르십시오.<br />
                 {GRANT_KINDS.map((g) => `${g.label} ${g.amount}개${g.daily ? '(하루 1회)' : ''}`).join(' · ')}
               </p>
-              <input
-                type="text"
-                value={grantSearch}
-                onChange={(e) => setGrantSearch(e.target.value)}
-                placeholder="캐릭터 이름 검색"
-                style={{ ...styles.input, padding: '10px', fontSize: '14px', marginBottom: '10px' }}
-              />
-
-              <div style={{ maxHeight: '420px', overflowY: 'auto', border: '1px solid rgba(160,190,255,0.2)', borderRadius: '4px' }}>
-                {grantLoading && grantChars.length === 0 ? (
-                  <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>불러오는 중...</p>
-                ) : grantError ? (
-                  <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', padding: '16px' }}>
-                    목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.
-                  </p>
-                ) : (() => {
-                  const q = grantSearch.trim();
-                  const list = grantChars.filter((c) => !q || c.userId.includes(q));
-                  if (list.length === 0) {
-                    return <p style={{ ...styles.subText, textAlign: 'center', padding: '16px' }}>캐릭터가 없습니다.</p>;
-                  }
-                  let lastInitial = '';
-                  return list.map((c) => {
-                    const ini = initialOf(c.userId);
-                    const head = ini !== lastInitial;
-                    lastInitial = ini;
-                    const picked = grantPick[c.uid] || [];
-                    const reportDone = c.lastReportDay === getTodayString();
-                    return (
-                      <div key={c.uid}>
-                        {head && (
-                          <div style={{ padding: '4px 12px', fontSize: '12px', fontWeight: '800', color: '#CFE0FF', background: 'rgba(160,190,255,0.12)' }}>{ini}</div>
-                        )}
-                        <div style={{ padding: '10px 12px', borderBottom: '1px solid rgba(160,190,255,0.12)', textAlign: 'left' }}>
-                          <div style={{ fontSize: '14px', fontWeight: '700', color: '#FFFFFF', marginBottom: '6px', wordBreak: 'break-all' }}>{c.userId}</div>
-                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                            {GRANT_KINDS.map((g) => {
-                              const disabled = grantBusy || (g.daily && reportDone);
-                              return (
-                                <label key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '13px', color: disabled ? '#6B7BA6' : '#CFE0FF', cursor: disabled ? 'not-allowed' : 'pointer' }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={picked.includes(g.id)}
-                                    disabled={disabled}
-                                    onChange={() => toggleGrantPick(c.uid, g.id)}
-                                  />
-                                  {g.label} +{g.amount}
-                                  {g.daily && reportDone && <span style={{ fontSize: '11px' }}>(오늘 완료)</span>}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
+              {renderGrantList('check')}
 
               <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
@@ -1869,6 +2099,8 @@ export default function App() {
                 <button onClick={() => loadGrantChars(true)} disabled={grantLoading} style={styles.logoutBtn}>새로고침</button>
               </div>
               <p style={{ ...styles.subText, marginTop: '8px', textAlign: 'left' }}>지급한 내용은 내 정보 옆의 내역 탭에서 확인할 수 있습니다.</p>
+              </div>
+              )}
             </div>
           )}
 
@@ -2117,12 +2349,25 @@ export default function App() {
                 rows={6}
                 style={{ ...styles.input, ...letterTextStyle(letterFont), color: '#FFFFFF', resize: 'vertical', textAlign: 'left' }}
               />
+              <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', margin: '12px 0 4px' }}>이미지 첨부 (선택, 1장)</label>
+              {letterFile ? (
+                <div>
+                  <img src={letterPreview} alt="첨부할 이미지 미리보기" style={{ maxWidth: '100%', maxHeight: '220px', borderRadius: '6px', display: 'block' }} />
+                  <p style={{ ...styles.subText, margin: '6px 0 0' }}>{letterFile.name} · {(letterFile.size / 1024 / 1024).toFixed(2)}MB (원본 그대로 전송)</p>
+                  <button onClick={clearLetterFile} style={{ ...styles.logoutBtn, marginTop: '8px' }}>첨부 취소</button>
+                </div>
+              ) : (
+                <label style={{ ...styles.logoutBtn, display: 'inline-block', padding: '8px 14px', fontSize: '12px', cursor: 'pointer' }}>
+                  이미지 선택 (PNG·JPG·GIF·WEBP, 10MB 이하)
+                  <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={handlePickLetterImage} style={{ display: 'none' }} />
+                </label>
+              )}
               <button
                 onClick={handleSendLetter}
                 disabled={letterSending || (!postOnly && ticketCount < 1)}
                 style={{ ...styles.actionBtn, marginTop: '14px', opacity: letterSending || (!postOnly && ticketCount < 1) ? 0.5 : 1 }}
               >
-                {letterSending ? '보내는 중...' : postOnly ? '📮 편지 보내기' : `📮 편지 보내기 (${itemLabel(TICKET_ID)} 1개 사용)`}
+                {letterSending ? (letterImageBusy ? '이미지 올리는 중...' : '보내는 중...') : postOnly ? '📮 편지 보내기' : `📮 편지 보내기 (${itemLabel(TICKET_ID)} 1개 사용)`}
               </button>
               {!postOnly && ticketCount < 1 && (
                 <p style={{ ...styles.subText, color: '#FF4D6D', marginTop: '8px' }}>
@@ -2160,6 +2405,7 @@ export default function App() {
                           {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
+                        {l.hasImage && l.imageName && <LetterImage path={`letterImages/${l.id}/${l.imageName}`} lazy />}
                       </div>
                     );
                   })}
@@ -2213,6 +2459,7 @@ export default function App() {
                           {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
+                        {l.hasImage && l.imageName && <LetterImage path={`letterImages/${l.id}/${l.imageName}`} />}
                       </div>
                     );
                   })}
