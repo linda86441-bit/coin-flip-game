@@ -1678,7 +1678,7 @@ export default function App() {
 
       {lockOther && (
         <div className="main" style={{ ...styles.dashboardCard, textAlign: 'center', fontSize: '13px', color: '#CFE0FF', lineHeight: 1.6 }}>
-          지금은 <b>우체국</b>만 이용할 수 있습니다. \n 편지를 보내고 받을 수 있습니다.
+          지금은 <b>우체국</b>만 이용할 수 있습니다. <br /> 편지를 보내고 받을 수 있습니다.
         </div>
       )}
 
