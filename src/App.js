@@ -1946,11 +1946,11 @@ export default function App() {
 
       {/* TAB 2: 상점 */}
       {(lockOther ? 'post' : activeTab) === 'shop' && (
-        <div className="main" style={styles.gameCard}>
-          <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
-          <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매할 수 있습니다</p>
-          <p style={{ ...styles.subText, color: 'FFD76A', fontWeight: 'bold' }}}>
-          리뉴얼 시, 소지 스티커는 모두 리셋됩니다. 소지 물품은 유지됩니다.</p>
+        <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
+<p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매할 수 있습니다</p>
+<p style={{ ...styles.subText, color: '#FFD76A', fontWeight: 'bold' }}>
+  📢 리뉴얼 시, 소지 스티커는 모두 리셋됩니다. 소지 물품은 유지됩니다.
+</p>
 
 
           <div style={styles.shopGrid}>
