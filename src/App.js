@@ -1716,7 +1716,8 @@ export default function App() {
 
       {lockOther && (
         <div className="main" style={{ ...styles.dashboardCard, textAlign: 'center', fontSize: '13px', color: '#CFE0FF', lineHeight: 1.6 }}>
-          지금은 <b>우체국</b>만 이용할 수 있습니다. 편지를 보내고 받을 수 있습니다.
+          지금은 <b>우체국</b>만 이용할 수 있습니다.<br />
+          편지를 보내고 받을 수 있습니다.
         </div>
       )}
 
@@ -1987,7 +1988,8 @@ export default function App() {
           <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
           <p style={styles.subText}>달러로 필요한 아이템을 구매할 수 있습니다</p>
           <p style={{ ...styles.subText, color: '#FFD76A', fontWeight: 'bold' }}>
-            📢 리뉴얼 시, 소지 달러는 모두 리셋됩니다. 소지 물품은 유지됩니다.
+            📢 리뉴얼 시, 소지 달러는 모두 리셋됩니다.<br />
+            소지 물품은 유지됩니다.
           </p>
 
           <div style={styles.shopGrid}>
