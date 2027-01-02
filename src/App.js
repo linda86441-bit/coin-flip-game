@@ -178,18 +178,27 @@ const IMAGE_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif
 
 // 편지에 첨부된 이미지를 보여 주고, 다운로드 버튼을 제공합니다.
 const letterImageCache = new Map();
-function LetterImage({ path, lazy }) {
+function LetterImage({ path, fallback, lazy }) {
   const [url, setUrl] = useState(letterImageCache.get(path) || '');
   const [state, setState] = useState(letterImageCache.has(path) ? 'done' : lazy ? 'idle' : 'loading');
+  const [errCode, setErrCode] = useState('');
   const load = async () => {
     setState('loading');
     try {
-      const u = await getDownloadURL(storageRef(storage, path));
+      let u;
+      try {
+        u = await getDownloadURL(storageRef(storage, path));
+      } catch (e1) {
+        // 예전 방식으로 올린 이미지는 옛 경로에 있을 수 있음
+        if (fallback && e1 && e1.code === 'storage/object-not-found') u = await getDownloadURL(storageRef(storage, fallback));
+        else throw e1;
+      }
       letterImageCache.set(path, u);
       setUrl(u);
       setState('done');
     } catch (e) {
       console.error('편지 이미지 불러오기 실패:', e);
+      setErrCode((e && e.code) || 'unknown');
       setState(e && e.code === 'storage/object-not-found' ? 'none' : 'error');
     }
   };
@@ -207,6 +216,7 @@ function LetterImage({ path, lazy }) {
     return (
       <p style={{ fontSize: '12px', color: '#FF4D6D', margin: '8px 0 0' }}>
         이미지를 불러오지 못했습니다. <button onClick={load} style={{ ...styles.logoutBtn, marginLeft: '6px' }}>다시 시도</button>
+        <span style={{ display: 'block', marginTop: '4px', fontSize: '11px', color: '#9DB0D6' }}>오류 코드: {errCode}</span>
       </p>
     );
   }
@@ -247,13 +257,13 @@ function PlayingCard({ rank, selected, dim, shake, onClick, disabled }) {
 }
 
 // 편지에 첨부된 이미지 여러 장 (lazy 면 버튼을 눌러야 불러옴)
-function LetterImages({ id, names, lazy }) {
+function LetterImages({ id, base, names, lazy }) {
   const [open, setOpen] = useState(!lazy);
   if (!names || names.length === 0) return null;
   if (!open) {
     return <button onClick={() => setOpen(true)} style={{ ...styles.logoutBtn, marginTop: '8px' }}>첨부 이미지 보기 ({names.length}장)</button>;
   }
-  return names.map((n) => <LetterImage key={n} path={`letterImages/${id}/${n}`} />);
+  return names.map((n) => <LetterImage key={n} path={`${base}/${n}`} fallback={`letterImages/${id}/${n}`} />);
 }
 
 export default function App() {
@@ -1210,7 +1220,7 @@ export default function App() {
         setLetterImageBusy(true);
         try {
           await Promise.all(letterFiles.map((f, i) =>
-            uploadBytes(storageRef(storage, `letterImages/${logRef.id}/${imageNames[i]}`), f.file, {
+            uploadBytes(storageRef(storage, `letterImages/${targetDoc.id}/${logRef.id}/${imageNames[i]}`), f.file, {
               contentType: f.file.type,
               contentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(f.file.name)}`,
             })
@@ -1233,7 +1243,7 @@ export default function App() {
         // 보낸 사람 기록 (받는 사람은 읽을 수 없음)
         transaction.set(logRef, {
           type: 'letter',
-          ...(imageNames.length ? { hasImage: true, imageNames } : {}),
+          ...(imageNames.length ? { hasImage: true, imageNames, imageDir: `letterImages/${targetDoc.id}/${logRef.id}` } : {}),
           uids: [user.uid],
           fromUid: user.uid,
           fromId: myId,
@@ -2520,7 +2530,7 @@ export default function App() {
                           {' '}({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
-                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} lazy />}
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} base={l.imageDir || `letterImages/${l.id}`} names={l.imageNames} lazy />}
                       </div>
                     );
                   })}
@@ -2577,7 +2587,7 @@ export default function App() {
                           📤 <b style={{ color: '#CFE0FF' }}>{l.toId}</b> 님에게 ({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
                         </div>
                         <div style={letterTextStyle(undefined)}>{l.body}</div>
-                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} lazy />}
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} base={l.imageDir || `letterImages/${l.id}`} names={l.imageNames} lazy />}
                       </div>
                     );
                   })}
@@ -2631,7 +2641,7 @@ export default function App() {
                           {l.fromName === '익명' ? '💌 익명의 편지' : `💌 ${l.fromName} 님의 편지`} · {when}
                         </div>
                         <div style={letterTextStyle(postView === 'all' ? undefined : l.font)}>{l.body}</div>
-                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} />}
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} base={`letterImages/${l.toUid}/${l.id}`} names={l.imageNames} />}
                       </div>
                     );
                   })}
