@@ -1125,7 +1125,57 @@ export default function App() {
     }
   };
 
+  // 내가 보낸 편지 (내가 남긴 발송 기록에서 불러옵니다)
+  const [sentLetters, setSentLetters] = useState([]);
+  const [sentLoading, setSentLoading] = useState(false);
+  const [sentMoreLoading, setSentMoreLoading] = useState(false);
+  const [sentError, setSentError] = useState('');
+  const [sentCursor, setSentCursor] = useState(null);
+  const [sentHasMore, setSentHasMore] = useState(false);
+  const [sentPage, setSentPage] = useState(1);
+
+  const loadSentLetters = async (more = false) => {
+    if (!user) return 0;
+    if (more) setSentMoreLoading(true);
+    else { setSentLoading(true); setSentPage(1); }
+    setSentError('');
+    let fetched = 0;
+    try {
+      const constraints = [where('uids', 'array-contains', user.uid), where('type', '==', 'letter'), orderBy('createdAt', 'desc')];
+      if (more && sentCursor) constraints.push(startAfter(sentCursor));
+      constraints.push(limit(LETTER_FETCH));
+      const snap = await getDocs(query(collection(db, 'transfers'), ...constraints));
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      fetched = rows.length;
+      setSentLetters((prev) => (more ? [...prev, ...rows] : rows));
+      setSentCursor(snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : sentCursor);
+      setSentHasMore(snap.docs.length === LETTER_FETCH);
+    } catch (e) {
+      console.error('보낸 편지 불러오기 실패:', e);
+      setSentError(e && e.code === 'failed-precondition' ? 'index' : 'error');
+    }
+    setSentLoading(false);
+    setSentMoreLoading(false);
+    return fetched;
+  };
+
+  const sentTotalPages = Math.max(1, Math.ceil(sentLetters.length / LETTER_VIEW));
+  const sentPageNow = Math.min(sentPage, sentTotalPages);
+  const sentShown = sentLetters.slice((sentPageNow - 1) * LETTER_VIEW, sentPageNow * LETTER_VIEW);
+  const sentPagerStart = Math.floor((sentPageNow - 1) / LETTER_GROUP) * LETTER_GROUP + 1;
+  const sentPagerNumbers = Array.from({ length: LETTER_GROUP }, (_, i) => sentPagerStart + i).filter((n) => n <= sentTotalPages);
+  const sentCanNext = sentPageNow < sentTotalPages || sentHasMore;
+  const goSentPrev = () => setSentPage((p) => Math.max(1, p - 1));
+  const goSentNext = async () => {
+    if (sentPageNow < sentTotalPages) setSentPage(sentPageNow + 1);
+    else if (sentHasMore) {
+      const added = await loadSentLetters(true);
+      if (added > 0) setSentPage(sentPageNow + 1);
+    }
+  };
+
   useEffect(() => {
+    if (activeTab === 'post' && postView === 'sent') loadSentLetters(false);
     if (activeTab === 'post' && postView === 'inbox') loadLetters(false);
     if (activeTab === 'post' && postView === 'all') loadAllLetters(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2340,13 +2390,14 @@ export default function App() {
       {(lockOther ? 'post' : activeTab) === 'post' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 우체국 ]</div>
-          <div style={{ display: 'flex', gap: '6px', width: '100%', marginBottom: '16px' }}>
-            {[['write', '✏️ 편지 쓰기'], ['inbox', '📥 받은 편지'], ...(isAdmin ? [['all', '🛠 전체 기록']] : [])].map(([k, label]) => (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%', marginBottom: '16px' }}>
+            {[['write', '✏️ 편지 쓰기'], ['inbox', '📥 받은 편지'], ['sent', '📤 보낸 편지'], ...(isAdmin ? [['all', '🛠 전체 기록']] : [])].map(([k, label]) => (
               <button
                 key={k}
                 onClick={() => setPostView(k)}
                 style={{
                   ...styles.subTabBtn,
+                  flex: '1 1 auto', padding: '10px 6px', whiteSpace: 'nowrap',
                   backgroundColor: postView === k ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
                   color: postView === k ? '#CFE0FF' : '#9DB0D6',
                 }}
@@ -2493,6 +2544,63 @@ export default function App() {
                 onClick={() => loadAllLetters(false)}
                 disabled={allLoading}
                 style={{ ...styles.logoutBtn, marginTop: '12px', opacity: allLoading ? 0.5 : 1 }}
+              >
+                새로고침
+              </button>
+            </div>
+          )}
+
+          {postView === 'sent' && (
+            <div style={{ width: '100%' }}>
+              <p style={{ ...styles.subText, marginTop: 0, lineHeight: 1.6 }}>
+                내가 보낸 편지를 다시 볼 수 있습니다. 익명으로 보낸 편지도 보낸 사람은 나로 확인됩니다.
+              </p>
+              {sentLoading && sentLetters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>불러오는 중...</p>
+              ) : sentError ? (
+                <p style={{ ...styles.subText, textAlign: 'center', color: '#FF4D6D', lineHeight: 1.6 }}>
+                  {sentError === 'index'
+                    ? '보낸 편지를 보려면 관리자의 초기 설정(색인 만들기)이 필요합니다.'
+                    : '보낸 편지를 불러오지 못했습니다. 잠시 후 다시 시도해 주십시오.'}
+                </p>
+              ) : sentLetters.length === 0 ? (
+                <p style={{ ...styles.subText, textAlign: 'center' }}>보낸 편지가 없습니다.</p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {sentShown.map((l) => {
+                    const when = l.createdAt && l.createdAt.toDate
+                      ? l.createdAt.toDate().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      : '';
+                    return (
+                      <div key={l.id} style={{ background: 'rgba(11,19,48,0.6)', borderRadius: '6px', padding: '10px 12px', fontSize: '13px' }}>
+                        <div style={{ color: '#9DB0D6', fontSize: '12px', marginBottom: '6px', lineHeight: 1.5 }}>
+                          📤 <b style={{ color: '#CFE0FF' }}>{l.toId}</b> 님에게 ({l.anon ? '익명으로 보냄' : '본인 이름으로 보냄'}) · {when}
+                        </div>
+                        <div style={letterTextStyle(undefined)}>{l.body}</div>
+                        {l.hasImage && l.imageNames && <LetterImages id={l.id} names={l.imageNames} lazy />}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {!sentLoading && !sentError && sentLetters.length > 0 && (sentTotalPages > 1 || sentHasMore) && (
+                <div style={{ ...styles.pager, width: '100%', marginTop: '10px' }}>
+                  <button onClick={goSentPrev} disabled={sentPageNow <= 1 || sentMoreLoading} aria-label="이전 페이지"
+                    style={{ ...styles.pagerArrow, opacity: sentPageNow <= 1 ? 0.3 : 1 }}>‹</button>
+                  <div style={styles.pagerNums}>
+                    {sentPagerNumbers.map((n) => (
+                      <button key={n} onClick={() => setSentPage(n)}
+                        style={{ ...styles.pagerNum, ...(n === sentPageNow ? styles.pagerNumOn : null) }}>{n}</button>
+                    ))}
+                  </div>
+                  <button onClick={goSentNext} disabled={!sentCanNext || sentMoreLoading} aria-label="다음 페이지"
+                    style={{ ...styles.pagerArrow, opacity: !sentCanNext || sentMoreLoading ? 0.3 : 1 }}>›</button>
+                </div>
+              )}
+              <button
+                onClick={() => loadSentLetters(false)}
+                disabled={sentLoading}
+                style={{ ...styles.logoutBtn, marginTop: '12px', opacity: sentLoading ? 0.5 : 1 }}
               >
                 새로고침
               </button>
