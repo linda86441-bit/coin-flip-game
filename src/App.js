@@ -40,13 +40,10 @@ const errMsg = (e) => {
   return (e && e.message) || '알 수 없는 오류가 발생했습니다.';
 };
 
-// 칭찬 스티커 표시: 00개
-const fmt = (n) => `${(n || 0).toLocaleString()}개`;
+// 달러 표시: 00개
+const fmt = (n) => `$${(n || 0).toLocaleString()}`;
 
-// 가위바위보
-const HANDS = { scissors: '가위', rock: '바위', paper: '보' };
-const HAND_ORDER = ['scissors', 'rock', 'paper'];
-const HAND_EMOJI = { scissors: '✌️', rock: '✊', paper: '✋' }; // 큰 그림용 (선택 버튼은 글자)
+// 카드 대결: J < Q < K 세 종류만 사용하므로 승·무·패가 정확히 1/3씩입니다.
 const OUTCOME_TEXT = { win: '승리', draw: '무승부', lose: '패배' };
 
 // 내역 한 줄에 보여줄 문구/값/색상
@@ -61,7 +58,15 @@ const historyView = (h, myUid) => {
       const o = h.outcome || (h.amount > 0 ? 'win' : h.amount < 0 ? 'lose' : 'draw');
       return {
         label: `🎮 가위바위보 · ${OUTCOME_TEXT[o]}`,
-        value: o === 'draw' ? '±0개' : `${h.amount > 0 ? '+' : '-'}${fmt(Math.abs(h.amount || 0))}`,
+        value: o === 'draw' ? '±$0' : `${h.amount > 0 ? '+' : '-'}${fmt(Math.abs(h.amount || 0))}`,
+        color: o === 'win' ? '#FBBF24' : o === 'lose' ? '#FF4D6D' : '#CFE0FF',
+      };
+    }
+    case 'card': {
+      const o = h.outcome || (h.amount > 0 ? 'win' : h.amount < 0 ? 'lose' : 'draw');
+      return {
+        label: `카드 대결 · ${OUTCOME_TEXT[o]}`,
+        value: o === 'draw' ? '±$0' : `${h.amount > 0 ? '+' : '-'}${fmt(Math.abs(h.amount || 0))}`,
         color: o === 'win' ? '#FBBF24' : o === 'lose' ? '#FF4D6D' : '#CFE0FF',
       };
     }
@@ -82,14 +87,14 @@ const historyView = (h, myUid) => {
     case 'letter':
       return { label: `📮 ${h.toId}에게 편지 (${h.anon ? '익명' : '본인 이름'})`, value: `-${itemLabel(TICKET_ID)} ×1`, color: '#FF4D6D' };
     case 'grant':
-      return { label: `${sent ? `🎁 ${h.toId}에게 칭찬 스티커 지급` : '🎁 칭찬 스티커 지급'}${h.reason ? ` (${h.reason})` : ''}`, value: `+${stk}`, color: '#FBBF24' };
+      return { label: `${sent ? `🎁 ${h.toId}에게 달러 지급` : '🎁 달러 지급'}${h.reason ? ` (${h.reason})` : ''}`, value: `+${stk}`, color: '#FBBF24' };
     case 'item':
       return {
         label: sent ? `→ ${h.toId}에게 보냄` : `← ${h.fromId}에게 받음`,
         value: `${sent ? '-' : '+'}${itemLabel(h.item)} ×${qty}`,
         color: sent ? '#FF4D6D' : '#CFE0FF',
       };
-    default: // 'gold' (칭찬 스티커 양도)
+    default: // 'gold' (달러 양도)
       return {
         label: sent ? `→ ${h.toId}에게 보냄` : `← ${h.fromId}에게 받음`,
         value: `${sent ? '-' : '+'}${stk}`,
@@ -112,9 +117,9 @@ const letterTextStyle = (fontId) => {
 
 // [관리자] 캐릭터 스티커 지급 항목
 const GRANT_KINDS = [
-  { id: 'log', label: '로그', amount: 1 },
-  { id: 'event', label: '이벤트', amount: 3 },
-  { id: 'report', label: '일일보고서', amount: 3, daily: true }, // 캐릭터당 하루 1회
+  { id: 'log', label: '로그', amount: 10 },
+  { id: 'event', label: '이벤트', amount: 30 },
+  { id: 'report', label: '일일보고서', amount: 30, daily: true }, // 캐릭터당 하루 1회
 ];
 // 이름의 첫 글자를 ㄱㄴㄷ 초성으로 (한글이 아니면 그대로)
 const CHOSEONG = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
@@ -156,6 +161,8 @@ body {
 }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .hand-shake { animation: handShake 0.8s ease-in-out; }
+@keyframes cardReveal { from { transform: rotateY(90deg); } to { transform: rotateY(0deg); } }
+.card-reveal { animation: cardReveal 0.45s ease-out; }
 .app { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
 button { transition: transform .12s ease, filter .12s ease; }
 button:not(:disabled):hover { filter: brightness(1.12); }
@@ -213,6 +220,32 @@ function LetterImage({ path, lazy }) {
   );
 }
 
+// 카드 한 장 (rank 가 없으면 뒷면)
+function PlayingCard({ rank, selected, dim, shake, onClick, disabled }) {
+  const up = !!rank;
+  const Tag = onClick ? 'button' : 'div';
+  const look = up
+    ? { background: '#F3EBDD', color: rank === 'K' ? '#8B1E2D' : '#1A1F3A', fontFamily: "Georgia, 'Times New Roman', serif", fontSize: '40px', fontWeight: 700 }
+    : { background: 'repeating-linear-gradient(45deg, rgba(201,162,75,0.22) 0 2px, transparent 2px 9px), linear-gradient(135deg, #0B1B3F, #16275A)', color: '#C9A24B', fontSize: '16px' };
+  return (
+    <Tag
+      className={shake ? 'hand-shake' : up ? 'card-reveal' : ''}
+      onClick={onClick}
+      disabled={onClick ? disabled : undefined}
+      style={{
+        width: '64px', height: '92px', borderRadius: '8px', boxSizing: 'border-box', padding: 0,
+        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+        border: '2px solid #C9A24B', cursor: onClick && !disabled ? 'pointer' : 'default',
+        opacity: dim ? 0.4 : 1, transition: 'opacity 0.2s, box-shadow 0.2s',
+        boxShadow: selected ? '0 0 0 2px #C9A24B, 0 0 14px rgba(201,162,75,0.55)' : 'none',
+        ...look,
+      }}
+    >
+      {up ? rank : '◆'}
+    </Tag>
+  );
+}
+
 // 편지에 첨부된 이미지 여러 장 (lazy 면 버튼을 눌러야 불러옴)
 function LetterImages({ id, names, lazy }) {
   const [open, setOpen] = useState(!lazy);
@@ -247,11 +280,12 @@ export default function App() {
   // 날짜가 바뀌었으면 자동으로 하루 횟수로 초기화된 값으로 계산
   const currentRemaining = lastPlayDate === getTodayString() ? remainingGames : DAILY_GAMES;
 
-  // 가위바위보 상태
-  const [selectedChoice, setSelectedChoice] = useState('rock');
+  // 카드 대결 상태
+  const [pickedCard, setPickedCard] = useState(1); // 내가 고른 카드 위치 (0~2, 연출용)
   const [betAmount, setBetAmount] = useState(5);
   const [isFlipping, setIsFlipping] = useState(false); // 게임 진행 중
-  const [cpuChoice, setCpuChoice] = useState(null);
+  const [cardMine, setCardMine] = useState(null);
+  const [cardDealer, setCardDealer] = useState(null);
   const [resultMessage, setResultMessage] = useState('');
   const [resultType, setResultType] = useState(''); // 'win' | 'draw' | 'lose'
 
@@ -264,7 +298,7 @@ export default function App() {
   const [adminUseQty, setAdminUseQty] = useState(1);
   const [adminUseInfo, setAdminUseInfo] = useState('');
 
-  // 칭찬 스티커 양도 상태
+  // 달러 양도 상태
   const [targetUserId, setTargetUserId] = useState('');
   const [transferAmount, setTransferAmount] = useState(1);
 
@@ -352,8 +386,8 @@ export default function App() {
     setInputPw('');
   };
 
-  // 가위바위보: 결과는 서버(/api/rps)가 정합니다 (브라우저에서 조작 불가)
-  const handleFlipCoin = async () => {
+  // 카드 대결: 결과는 서버(/api/rps)가 정합니다 (브라우저에서 조작 불가)
+  const handleCardDuel = async () => {
     if (isFlipping) return;
     if (currentRemaining <= 0) {
       alert('오늘 남은 게임 횟수가 없습니다!');
@@ -361,52 +395,55 @@ export default function App() {
     }
     const bet = Math.floor(Number(betAmount));
     if (!bet || bet <= 0 || (!isAdmin && bet > gold)) {
-      alert('베팅할 칭찬 스티커 수를 다시 확인해 주십시오.');
+      alert('베팅할 금액을 다시 확인해 주십시오.');
       return;
     }
 
     setIsFlipping(true);
     setResultMessage('');
     setResultType('');
-    setCpuChoice(null);
+    setCardMine(null);
+    setCardDealer(null);
 
     try {
       const idToken = await user.getIdToken();
       const request = fetch('/api/rps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
-        body: JSON.stringify({ bet, choice: selectedChoice })
+        body: JSON.stringify({ bet, pick: pickedCard })
       }).then(async (resp) => {
         const body = await resp.json().catch(() => ({}));
         if (!resp.ok) throw new Error(body.error || '서버와 연결하지 못했습니다. 잠시 후 다시 시도해 주십시오.');
         return body;
       });
-      // 손 흔드는 연출(0.8초)과 서버 응답을 함께 기다림
+      // 카드가 흔들리는 연출(0.8초)과 서버 응답을 함께 기다림
       const [data] = await Promise.all([request, new Promise((r) => setTimeout(r, 800))]);
 
-      const vs = `${HANDS[selectedChoice]} vs ${HANDS[data.cpu]}`;
+      const vs = `나 ${data.player} · 딜러 ${data.dealer}`;
       const change = data.delta > 0 ? `+${fmt(data.delta)}` : data.delta < 0 ? `-${fmt(Math.abs(data.delta))}` : '변동 없음';
       const tail = isAdmin ? '' : ` → ${change}`;
-      if (data.outcome === 'win') setResultMessage(`🎉 승리! ${vs} · 2배 환급${tail}`);
-      else if (data.outcome === 'draw') setResultMessage(`🤝 무승부! ${vs} · 1배 환급${tail}`);
-      else setResultMessage(`💀 패배! ${vs} · 0.5배 환급${tail}`);
+      if (data.outcome === 'win') setResultMessage(`승리 · ${vs} · 2배 환급${tail}`);
+      else if (data.outcome === 'draw') setResultMessage(`무승부 · ${vs} · 1배 환급${tail}`);
+      else setResultMessage(`패배 · ${vs} · 0.5배 환급${tail}`);
       setResultType(data.outcome);
-      setCpuChoice(data.cpu);
+      setCardMine(data.player);
+      setCardDealer(data.dealer);
       setGold(data.gold);
       setRemainingGames(data.remainingGames);
       setLastPlayDate(getTodayString());
     } catch (error) {
-      console.error('가위바위보 실패:', error);
-      alert(`게임을 진행하지 못했습니다. 칭찬 스티커와 횟수는 그대로입니다.\n${errMsg(error)}`);
+      console.error('카드 대결 실패:', error);
+      alert(`게임을 진행하지 못했습니다. 달러와 횟수는 그대로입니다.\n${errMsg(error)}`);
     }
     setIsFlipping(false);
   };
 
-  // 아이템 구매 로직 (저장된 최신 칭찬 스티커/아이템을 읽어서 계산 → 다른 사람에게 받은 것이 덮어써지지 않음)
+  // 아이템 구매 로직 (저장된 최신 달러/아이템을 읽어서 계산 → 다른 사람에게 받은 것이 덮어써지지 않음)
   const handleBuyItem = async (item, qty = 1) => {
+    if (item.ended) { alert('판매가 종료된 아이템입니다.'); return; }
     const totalPrice = item.price * qty;
     if (!isAdmin && gold < totalPrice) {
-      alert('칭찬 스티커가 부족합니다!');
+      alert('달러가 부족합니다!');
       return;
     }
 
@@ -419,7 +456,7 @@ export default function App() {
         if (!snap.exists()) throw new Error('내 계정 정보를 찾을 수 없습니다.');
         const data = snap.data();
         const nowGold = data.gold ?? 0;
-        if (!isAdmin && nowGold < totalPrice) throw new Error('칭찬 스티커가 부족합니다!');
+        if (!isAdmin && nowGold < totalPrice) throw new Error('달러가 부족합니다!');
         const inv = toInv(data.inventory);
         const newGold = isAdmin ? nowGold : nowGold - totalPrice;
         const newInventory = { ...inv, [item.id]: (inv[item.id] || 0) + qty * packOf(item.id) };
@@ -443,11 +480,11 @@ export default function App() {
       alert(`[${item.name}] ${qty}개를 성공적으로 구매하셨습니다!${packOf(item.id) > 1 ? ` (${qty * packOf(item.id)}개 지급)` : ''}`);
     } catch (error) {
       console.error('구매 저장 실패:', error);
-      alert(`구매에 실패했습니다. 칭찬 스티커는 차감되지 않았습니다.\n${errMsg(error)}`);
+      alert(`구매에 실패했습니다. 달러는 차감되지 않았습니다.\n${errMsg(error)}`);
     }
   };
 
-  // 칭찬 스티커 양도(송금) 로직
+  // 달러 양도(송금) 로직
   const handleTransferGold = async (e) => {
     e.preventDefault();
     const cleanTargetId = targetUserId.trim();
@@ -459,12 +496,12 @@ export default function App() {
 
     const currentDisplayId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
     if (cleanTargetId === currentDisplayId) {
-      alert('본인 계정으로는 칭찬 스티커를 보낼 수 없습니다.');
+      alert('본인 계정으로는 달러를 보낼 수 없습니다.');
       return;
     }
 
     if (transferAmount <= 0 || (!isAdmin && transferAmount > gold)) {
-      alert('양도할 칭찬 스티커 수를 다시 확인해 주십시오.');
+      alert('양도할 금액을 다시 확인해 주십시오.');
       return;
     }
 
@@ -488,7 +525,7 @@ export default function App() {
 
         const myData = myDoc.data();
         if (!isAdmin && (myData.gold ?? 0) < transferAmount) {
-          throw new Error("칭찬 스티커가 부족합니다.");
+          throw new Error("달러가 부족합니다.");
         }
 
         const targetData = targetDoc.data();
@@ -513,11 +550,11 @@ export default function App() {
       });
       if (goldAfter !== null) setGold(goldAfter);
 
-      alert(`[${cleanTargetId}] 님에게 칭찬 스티커 ${fmt(transferAmount)}를 성공적으로 전달했습니다!`);
+      alert(`[${cleanTargetId}] 님에게 ${fmt(transferAmount)}를 성공적으로 전달했습니다!`);
       setTargetUserId('');
     } catch (error) {
-      console.error("칭찬 스티커 양도 실패:", error);
-      alert(`칭찬 스티커 양도 실패: ${errMsg(error)}`);
+      console.error("달러 양도 실패:", error);
+      alert(`달러 양도 실패: ${errMsg(error)}`);
     }
   };
 
@@ -1322,9 +1359,9 @@ export default function App() {
     const byUid = new Map(grantChars.map((c) => [c.uid, c]));
     const targets = Object.keys(customPick).filter((uid) => byUid.has(uid)).map((uid) => byUid.get(uid));
     if (targets.length === 0) { alert('지급할 유저를 선택해 주십시오.'); return; }
-    if (!Number.isInteger(amount) || amount < 1 || amount > 100000) { alert('지급할 개수는 1 이상의 정수로 입력해 주십시오.'); return; }
+    if (!Number.isInteger(amount) || amount < 1 || amount > 100000) { alert('지급할 금액은 1 이상의 정수로 입력해 주십시오.'); return; }
     if (reason.length > 40) { alert('사유는 40자까지 입력할 수 있습니다.'); return; }
-    if (!window.confirm(`${targets.length}명에게 칭찬 스티커 ${amount}개씩 지급합니다. (합계 ${targets.length * amount}개)\n사유: ${reason || '(없음)'}\n\n${targets.map((t) => t.userId).join(', ')}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
+    if (!window.confirm(`${targets.length}명에게 ${fmt(amount)}씩 지급합니다. (합계 ${fmt(targets.length * amount)})\n사유: ${reason || '(없음)'}\n\n${targets.map((t) => t.userId).join(', ')}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
 
     setGrantBusy(true);
     const myId = user && user.email ? decodeURIComponent(user.email.split('@')[0]) : '';
@@ -1375,9 +1412,9 @@ export default function App() {
     const entries = Object.entries(grantPick);
     const names = new Map(grantChars.map((c) => [c.uid, c.userId]));
     const summary = entries
-      .map(([uid, kinds]) => `${names.get(uid) || uid}: ${kinds.map((k) => GRANT_KINDS.find((g) => g.id === k).label).join('·')} (+${grantSum(kinds)}개)`)
+      .map(([uid, kinds]) => `${names.get(uid) || uid}: ${kinds.map((k) => GRANT_KINDS.find((g) => g.id === k).label).join('·')} (+${fmt(grantSum(kinds))})`)
       .join('\n');
-    if (!window.confirm(`아래 내용으로 칭찬 스티커를 지급합니다. (총 ${grantPickCount}명, ${grantPickTotal}개)\n\n${summary}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
+    if (!window.confirm(`아래 내용으로 달러를 지급합니다. (총 ${grantPickCount}명, ${fmt(grantPickTotal)})\n\n${summary}\n\n지급하시겠습니까? 되돌릴 수 없습니다.`)) return;
 
     setGrantBusy(true);
     const today = getTodayString();
@@ -1426,7 +1463,7 @@ export default function App() {
     alert(`지급 완료: ${okList.length}명${failList.length ? `\n\n실패 ${failList.length}명\n${failList.join('\n')}` : ''}`);
   };
 
-  // 칭찬 스티커 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
+  // 달러 순위 (내역처럼 5명씩 페이지로 보여주고, 끝에서 다음을 누르면 이어서 불러옴)
   // 읽기 횟수를 아끼려고 탭을 열 때 50명(번호 10개 분량)씩만 읽고, 1분 안에는 다시 읽지 않음
   const RANK_VIEW = 5; // 한 페이지에 보여주는 인원
   const RANK_GROUP = 10; // 페이지 번호를 한 묶음에 보여주는 개수
@@ -1544,7 +1581,7 @@ export default function App() {
           <h1 style={{ fontSize: '20px', fontWeight: 'bold', marginBottom: '8px' }}>데이터를 불러오지 못했습니다</h1>
           <p style={{ ...styles.subtitle, lineHeight: 1.6, textAlign: 'center' }}>
             접속자가 많거나 일시적인 문제일 수 있습니다.<br />
-            내 칭찬 스티커와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주십시오.
+            내 달러와 아이템은 안전하게 저장되어 있으니 잠시 후 다시 시도해 주십시오.
           </p>
           <button onClick={() => window.location.reload()} style={styles.actionBtn}>다시 시도</button>
           <button onClick={handleLogout} style={{ ...styles.logoutBtn, marginTop: '12px' }}>로그아웃</button>
@@ -1651,7 +1688,7 @@ export default function App() {
                       </b>
                     ) : (
                       <b style={{ color: '#CFE0FF' }}>
-                        {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : `칭찬 스티커 ${fmt(h.amount)}`}
+                        {h.type === 'item' ? `${itemLabel(h.item)} ×${h.qty || 1}` : fmt(h.amount)}
                       </b>
                     )}
                   </div>
@@ -1678,7 +1715,7 @@ export default function App() {
 
       {lockOther && (
         <div className="main" style={{ ...styles.dashboardCard, textAlign: 'center', fontSize: '13px', color: '#CFE0FF', lineHeight: 1.6 }}>
-          지금은 <b>우체국</b>만 이용할 수 있습니다. <br /> 편지를 보내고 받을 수 있습니다.
+          지금은 <b>우체국</b>만 이용할 수 있습니다. 편지를 보내고 받을 수 있습니다.
         </div>
       )}
 
@@ -1703,7 +1740,7 @@ export default function App() {
         {sidePanel === 'info' && (
           <>
             <div style={styles.infoRow}>
-              <span>보유 칭찬 스티커</span>
+              <span>보유 금액</span>
               <b style={{ color: '#FBBF24', fontSize: '18px' }}>{isAdmin ? '∞ 무제한' : fmt(gold)}</b>
             </div>
             <div style={{ ...styles.infoRow, alignItems: 'flex-start' }}>
@@ -1859,7 +1896,8 @@ export default function App() {
       {/* TAB 1: 게임 */}
       {(lockOther ? 'post' : activeTab) === 'game' && (
         <div className="main" style={styles.gameCard}>
-          <div style={styles.gameTitle}>[ 가위바위보 ]</div>
+          <div style={styles.gameTitle}>[ 카드 대결 ]</div>
+          <p style={{ ...styles.subText, marginTop: 0, marginBottom: '4px' }}>딜러와 카드를 한 장씩 겨룹니다 · J &lt; Q &lt; K · 높은 쪽이 이기고 같으면 무승부입니다</p>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '10px' }}>승리 2배 · 무승부 1배 · 패배 0.5배 환급 (소수점은 버림)</p>
 
           <div style={{
@@ -1878,40 +1916,38 @@ export default function App() {
             <b style={{ fontSize: '16px', color: currentRemaining > 0 ? '#FFFFFF' : '#FF4D6D' }}>{currentRemaining}회</b>
           </div>
 
-          <div style={styles.vsRow}>
-            <div style={styles.handBox}>
-              <div style={styles.handWho}>나</div>
-              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>{HAND_EMOJI[selectedChoice]}</div>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', margin: '16px 0 14px', width: '100%' }}>
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ ...styles.handWho, marginBottom: '6px' }}>딜러</div>
+              <PlayingCard key={`dealer-${cardDealer || 'x'}`} rank={cardDealer} shake={isFlipping} />
             </div>
-            <div style={styles.vsText}>VS</div>
-            <div style={styles.handBox}>
-              <div style={styles.handWho}>상대</div>
-              <div className={isFlipping ? 'hand-shake' : ''} style={styles.handFace}>
-                {isFlipping ? '…' : (cpuChoice ? HAND_EMOJI[cpuChoice] : '?')}
+            <div style={{ textAlign: 'center' }}>
+              <div style={{ ...styles.handWho, marginBottom: '6px' }}>나 · 카드를 한 장 고르십시오</div>
+              <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+                {[0, 1, 2].map((i) => (
+                  <PlayingCard
+                    key={`me-${i}-${i === pickedCard ? (cardMine || 'x') : 'x'}`}
+                    rank={i === pickedCard ? cardMine : null}
+                    selected={i === pickedCard}
+                    dim={!!cardMine && i !== pickedCard}
+                    shake={isFlipping && i === pickedCard}
+                    disabled={isFlipping}
+                    onClick={() => {
+                      if (isFlipping) return;
+                      setPickedCard(i);
+                      setCardMine(null);
+                      setCardDealer(null);
+                      setResultMessage('');
+                      setResultType('');
+                    }}
+                  />
+                ))}
               </div>
             </div>
           </div>
 
-          <p style={styles.subText}>선택하십시오</p>
-          <div style={styles.buttonGroup}>
-            {HAND_ORDER.map((h) => (
-              <button
-                key={h}
-                onClick={() => setSelectedChoice(h)}
-                disabled={isFlipping}
-                style={{
-                  ...styles.choiceBtn,
-                  backgroundColor: selectedChoice === h ? 'rgba(160,190,255,0.22)' : 'rgba(10,20,50,0.55)',
-                  borderColor: selectedChoice === h ? '#CFE0FF' : 'rgba(160,190,255,0.22)',
-                }}
-              >
-                {HANDS[h]}
-              </button>
-            ))}
-          </div>
-
           <div style={{ width: '100%', marginBottom: '16px' }}>
-            <label style={{ display: 'block', fontSize: '12px', color: '#9CA3AF', marginBottom: '6px' }}>베팅할 칭찬 스티커 수</label>
+            <label style={{ display: 'block', fontSize: '12px', color: '#9CA3AF', marginBottom: '6px' }}>베팅할 금액</label>
             <input
               type="number"
               min="1"
@@ -1922,14 +1958,14 @@ export default function App() {
           </div>
 
           <button
-            onClick={handleFlipCoin}
+            onClick={handleCardDuel}
             disabled={isFlipping || currentRemaining <= 0}
             style={{
               ...styles.actionBtn,
               opacity: (isFlipping || currentRemaining <= 0) ? 0.5 : 1,
             }}
           >
-            {isFlipping ? '가위바위보...' : '대결하기!'}
+            {isFlipping ? '카드를 여는 중...' : '카드 오픈'}
           </button>
 
           {resultMessage && (
@@ -1948,9 +1984,9 @@ export default function App() {
       {(lockOther ? 'post' : activeTab) === 'shop' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 아이템 상점 ]</div>
-          <p style={styles.subText}>칭찬 스티커로 필요한 아이템을 구매할 수 있습니다</p>
+          <p style={styles.subText}>달러로 필요한 아이템을 구매할 수 있습니다</p>
           <p style={{ ...styles.subText, color: '#FFD76A', fontWeight: 'bold' }}>
-            📢 리뉴얼 시, 소지 스티커는 모두 리셋됩니다. 소지 물품은 유지됩니다.
+            📢 리뉴얼 시, 소지 달러는 모두 리셋됩니다. 소지 물품은 유지됩니다.
           </p>
 
           <div style={styles.shopGrid}>
@@ -1958,10 +1994,10 @@ export default function App() {
               const owned = inventory[item.id] || 0;
               const qty = buyQty[item.id] || 1;
               const total = item.price * qty;
-              const cantBuy = !isAdmin && gold < total;
+              const cantBuy = item.ended || (!isAdmin && gold < total);
               return (
-                <div key={item.id} style={styles.shopCard}>
-                  <div style={styles.priceTag}>{fmt(item.price)}</div>
+                <div key={item.id} style={{ ...styles.shopCard, ...(item.ended ? { opacity: 0.6 } : {}) }}>
+                  <div style={styles.priceTag}>{item.ended ? '판매 종료' : fmt(item.price)}</div>
                   <div style={styles.thumb}>
                     {item.img && !imgFailed[item.id] ? (
                       <img
@@ -1995,7 +2031,7 @@ export default function App() {
                     disabled={cantBuy}
                     style={{ ...styles.buyBtn, opacity: cantBuy ? 0.45 : 1, cursor: cantBuy ? 'not-allowed' : 'pointer' }}
                   >
-                    {isAdmin ? `${qty}개 구매 (무료)` : `${qty}개 구매 · 스티커 ${fmt(total)}`}
+                    {item.ended ? '판매 종료' : isAdmin ? `${qty}개 구매 (무료)` : `${qty}개 구매 · ${fmt(total)}`}
                   </button>
                 </div>
               );
@@ -2018,7 +2054,7 @@ export default function App() {
                 color: transferType === 'gold' ? '#CFE0FF' : '#9DB0D6',
               }}
             >
-              {isAdmin ? '🎁 스티커 지급' : '💰 스티커 양도'}
+              {isAdmin ? '🎁 달러 지급' : '💰 달러 양도'}
             </button>
             <button
               onClick={() => setTransferType('item')}
@@ -2048,7 +2084,7 @@ export default function App() {
           {transferType === 'gold' && isAdmin && (
             <div style={{ width: '100%' }}>
               <div style={{ display: 'flex', gap: '6px', marginBottom: '12px' }}>
-                {[['check', '체크 지급'], ['custom', '개수 직접 지정']].map(([k, label]) => (
+                {[['check', '체크 지급'], ['custom', '금액 직접 지정']].map(([k, label]) => (
                   <button
                     key={k}
                     onClick={() => setGrantMode(k)}
@@ -2066,18 +2102,18 @@ export default function App() {
               {grantMode === 'custom' && (
                 <div style={{ textAlign: 'left' }}>
                   <p style={{ ...styles.subText, margin: '0 0 10px', lineHeight: 1.6 }}>
-                    지급할 유저를 목록에서 선택하고, 개수와 사유를 직접 정해서 한꺼번에 지급합니다.
+                    지급할 유저를 목록에서 선택하고, 금액과 사유를 직접 정해서 한꺼번에 지급합니다.
                   </p>
                   {renderGrantList('custom')}
                   <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
                     <div style={{ flex: '0 0 110px' }}>
-                      <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>1명당 개수</label>
+                      <label style={{ fontSize: '12px', color: '#9DB0D6', display: 'block', marginBottom: '4px' }}>1명당 금액</label>
                       <input
                         type="number"
                         min="1"
                         value={customAmount}
                         onChange={(e) => setCustomAmount(e.target.value)}
-                        placeholder="개수"
+                        placeholder="금액"
                         style={{ ...styles.input, padding: '10px', fontSize: '14px' }}
                       />
                     </div>
@@ -2107,7 +2143,7 @@ export default function App() {
               <div>
               <p style={{ ...styles.subText, margin: '0 0 10px', textAlign: 'left', lineHeight: 1.6 }}>
                 캐릭터를 ㄱㄴㄷ 순으로 보여드립니다. 지급할 항목을 체크하고 [지급하기]를 누르십시오.<br />
-                {GRANT_KINDS.map((g) => `${g.label} ${g.amount}개${g.daily ? '(하루 1회)' : ''}`).join(' · ')}
+                {GRANT_KINDS.map((g) => `${g.label} ${fmt(g.amount)}${g.daily ? '(하루 1회)' : ''}`).join(' · ')}
               </p>
               {renderGrantList('check')}
 
@@ -2117,7 +2153,7 @@ export default function App() {
                   disabled={grantBusy || grantPickCount === 0}
                   style={{ ...styles.actionBtn, flex: 1, marginTop: 0, opacity: grantBusy || grantPickCount === 0 ? 0.5 : 1 }}
                 >
-                  {grantBusy ? '지급 중...' : grantPickCount === 0 ? '지급할 항목 체크' : `지급하기 (${grantPickCount}명 · ${grantPickTotal}개)`}
+                  {grantBusy ? '지급 중...' : grantPickCount === 0 ? '지급할 항목 체크' : `지급하기 (${grantPickCount}명 · ${fmt(grantPickTotal)})`}
                 </button>
                 <button onClick={() => setGrantPick({})} disabled={grantBusy || grantPickCount === 0} style={{ ...styles.logoutBtn, opacity: grantPickCount === 0 ? 0.4 : 1 }}>선택 해제</button>
                 <button onClick={() => loadGrantChars(true)} disabled={grantLoading} style={styles.logoutBtn}>새로고침</button>
@@ -2142,7 +2178,7 @@ export default function App() {
               </div>
 
               <div style={{ marginBottom: '20px', textAlign: 'left' }}>
-                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>{isAdmin ? '지급할 칭찬 스티커 수' : '보낼 칭찬 스티커 수'}</label>
+                <label style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginBottom: '4px' }}>{isAdmin ? '지급할 금액' : '보낼 금액'}</label>
                 <input
                   type="number"
                   value={transferAmount}
@@ -2152,7 +2188,7 @@ export default function App() {
               </div>
 
               <button type="submit" style={styles.actionBtn}>
-                {isAdmin ? '칭찬 스티커 지급하기' : '칭찬 스티커 전달하기'}
+                {isAdmin ? '달러 지급하기' : '달러 전달하기'}
               </button>
             </form>
           )}
@@ -2297,7 +2333,7 @@ export default function App() {
         </div>
       )}
 
-      {/* TAB 4: 칭찬 스티커 순위 */}
+      {/* TAB 4: 달러 순위 */}
       {(lockOther ? 'post' : activeTab) === 'post' && (
         <div className="main" style={styles.gameCard}>
           <div style={styles.gameTitle}>[ 우체국 ]</div>
@@ -2518,7 +2554,7 @@ export default function App() {
 
       {(lockOther ? 'post' : activeTab) === 'ranking' && (
         <div className="main" style={styles.gameCard}>
-          <div style={styles.gameTitle}>[ 칭찬 스티커 순위 ]</div>
+          <div style={styles.gameTitle}>[ 달러 순위 ]</div>
           <p style={{ ...styles.subText, marginTop: 0, marginBottom: '12px' }}>
             같은 개수는 공동 순위입니다{myRank ? ` · 내 순위 ${myRank.rank}위` : ''}
           </p>
