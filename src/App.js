@@ -308,7 +308,8 @@ export default function App() {
   const [transferItemQty, setTransferItemQty] = useState(1);
 
   // 상점 아이템 목록은 shopItems.js 에서 고칩니다
-  const shopItems = SHOP_ITEMS;
+  // 판매 종료(ended: true)된 물건은 상점 맨 아래로 (각 묶음 안의 순서는 shopItems.js 순서 그대로)
+  const shopItems = [...SHOP_ITEMS.filter((i) => !i.ended), ...SHOP_ITEMS.filter((i) => i.ended)];
 
   // 한글 아이디를 이메일 형식으로 변환
   const getFakeEmail = (id) => `${encodeURIComponent(id.trim())}@mygame.com`;
